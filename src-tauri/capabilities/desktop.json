@@ -1,0 +1,10 @@
+{
+  "identifier": "local-windows",
+  "windows": ["main", "quick", "project", "service", "sample"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-start-dragging",
+    "core:window:allow-close"
+  ]
+}
