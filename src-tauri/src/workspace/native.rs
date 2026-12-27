@@ -1,0 +1,104 @@
+use super::{
+    model::{Kind, Target},
+    paths,
+    store::Outcome,
+};
+use crate::Answer;
+
+pub fn launch(target: &Target, previous: Option<&str>, force: bool) -> Outcome {
+    paths::preflight(target)
+        .and_then(|_| platform::open(target, previous, force))
+        .unwrap_or_else(Outcome::failed)
+}
+pub use platform::{choose, trusted};
+
+#[cfg(target_os = "macos")]
+mod platform {
+    use super::*;
+    use std::ffi::{c_char, c_int, CStr, CString};
+
+    extern "C" {
+        fn wb_choose(kind: c_int) -> *mut c_char;
+        fn wb_trusted() -> bool;
+        fn wb_free(ptr: *mut c_char);
+        fn wb_open(
+            path: *const c_char,
+            app: *const c_char,
+            kind: c_int,
+            previous: *const c_char,
+            force: bool,
+        ) -> *mut c_char;
+    }
+
+    // Only consume strings allocated by this bridge, exactly once.
+    unsafe fn take(ptr: *mut c_char) -> Answer<Option<String>> {
+        if ptr.is_null() {
+            return Ok(None);
+        }
+        let s = unsafe { CStr::from_ptr(ptr) }
+            .to_str()
+            .map(str::to_owned)
+            .map_err(|_| "系统返回了无效的文本".to_string());
+        unsafe { wb_free(ptr) };
+        s.map(Some)
+    }
+    fn cstring(s: &str) -> Answer<CString> {
+        CString::new(s).map_err(|_| "目标中有非法字符".into())
+    }
+
+    pub fn trusted() -> bool {
+        // Read-only preflight. No authorization prompt.
+        unsafe { wb_trusted() }
+    }
+
+    pub fn choose(kind: Kind) -> Answer<Option<String>> {
+        let mode = match kind {
+            Kind::Root | Kind::Folder => 0,
+            Kind::File => 1,
+            Kind::App => 2,
+            Kind::Project => 3,
+            Kind::Web => return Err("网页无需选择本地文件".into()),
+        };
+        // The caller guarantees execution on the AppKit main thread.
+        unsafe { take(wb_choose(mode)) }
+    }
+
+    pub fn open(t: &Target, previous: Option<&str>, force: bool) -> Answer<Outcome> {
+        let mode = match t.kind {
+            Kind::Web => 1,
+            Kind::App => 2,
+            Kind::Folder => 3,
+            Kind::Project | Kind::File => 0,
+            Kind::Root => return Err("缺少主目录".into()),
+        };
+        let path = cstring(&t.path)?;
+        let app = cstring(t.app.as_deref().unwrap_or_default())?;
+        let prev = cstring(previous.unwrap_or_default())?;
+        // Strings live through the call. No pointers are retained by AppKit.
+        let json = unsafe {
+            take(wb_open(
+                path.as_ptr(),
+                app.as_ptr(),
+                mode,
+                prev.as_ptr(),
+                force,
+            ))
+        }?
+        .ok_or("系统没有返回打开结果")?;
+        serde_json::from_str(&json).map_err(|_| "无法读取系统打开结果".into())
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+mod platform {
+    use super::*;
+    pub fn trusted() -> bool {
+        false
+    }
+    pub fn choose(_: Kind) -> Answer<Option<String>> {
+        Err("此平台的文件选择器尚未接入".into())
+    }
+    pub fn open(_: &Target, _: Option<&str>, _: bool) -> Answer<Outcome> {
+        Err("此平台的启动适配器尚未接入".into())
+    }
+}

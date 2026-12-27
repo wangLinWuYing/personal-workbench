@@ -2,6 +2,8 @@
 mod history;
 mod privacy;
 mod service;
+mod workspace;
+use workspace::Workspace;
 
 use history::{Event, History};
 use privacy::{Consent, Preview, Project, Provider};
@@ -47,12 +49,13 @@ struct Snapshot {
     service: ServiceView,
     shortcut: bool,
     capture: Option<bool>,
+    inspect: bool,
+    workspace: Option<workspace::Overview>,
 }
 
 fn permit(label: &str, action: &str) -> Answer<()> {
     match (label, action) {
         ("main", _)
-        | ("quick" | "project", "sample")
         | ("sample" | "project" | "service", "quick")
         | ("quick" | "project" | "service" | "sample", "main") => Ok(()),
         _ => Err("当前窗口没有这项权限".into()),
@@ -86,6 +89,8 @@ fn snapshot(window: WebviewWindow, app: AppHandle) -> Answer<Snapshot> {
         history,
         service,
         shortcut: state.shortcut,
+        inspect: window.label() == "main" && workspace::can_inspect(),
+        workspace: app.state::<Workspace>().snapshot(window.label())?,
         capture: if window.label() == "main" {
             can_preview()
         } else {
@@ -110,8 +115,8 @@ fn present(app: &AppHandle, target: &str) -> Answer<bool> {
     }
     let (title, width, height, top) = match target {
         "sample" => ("ClipStack · 样例工程", 610., 408., false),
-        "quick" => ("快捷面板", 534., 324., true),
-        "project" => ("当前项目", 328., 222., true),
+        "quick" => ("快捷面板", 564., 418., true),
+        "project" => ("当前项目", 346., 247., true),
         "service" => ("后台服务", 328., 222., true),
         _ => return Err("未知窗口".into()),
     };
@@ -128,7 +133,7 @@ fn present(app: &AppHandle, target: &str) -> Answer<bool> {
             let size = m.size().to_logical::<f64>(scale);
             builder = builder.position(
                 pos.x + size.width - width - 24.,
-                pos.y + if target == "service" { 320. } else { 66. },
+                pos.y + if target == "service" { 330. } else { 66. },
             );
         } else {
             builder = builder.center();
@@ -254,15 +259,31 @@ fn main() {
             show_target,
             service_action,
             preview_input,
-            clear_history
+            clear_history,
+            workspace::choose_location,
+            workspace::save_project,
+            workspace::remove_project,
+            workspace::select_project,
+            workspace::launch_project
         ])
         .setup(|app| {
-            let db = if std::env::var_os("WORKBENCH_M0_EPHEMERAL").is_some() {
-                Connection::open_in_memory()?
+            let dir = if std::env::var_os("WORKBENCH_M0_EPHEMERAL").is_some() {
+                None
             } else {
-                let root = app.path().app_data_dir()?;
+                let root = match std::env::var_os("WORKBENCH_TEST_DIR") {
+                    Some(path) => std::path::PathBuf::from(path),
+                    None => app.path().app_data_dir()?,
+                };
+                if !root.is_absolute() {
+                    return Err("测试数据目录需要使用绝对路径".into());
+                }
                 std::fs::create_dir_all(&root)?;
-                Connection::open(root.join("m0.sqlite3"))?
+                Some(root)
+            };
+            app.manage(Workspace::new(dir.as_deref())?);
+            let db = match dir {
+                Some(root) => Connection::open(root.join("m0.sqlite3"))?,
+                None => Connection::open_in_memory()?,
             };
             let shortcut = app
                 .global_shortcut()
@@ -301,6 +322,19 @@ fn main() {
                 api.prevent_close();
                 let _ = win.hide();
             }
+            tauri::WindowEvent::DragDrop(event) if win.label() == "main" => match event {
+                tauri::DragDropEvent::Enter { .. } => {
+                    let _ = win.emit_to("main", "workbench-drag", true);
+                }
+                tauri::DragDropEvent::Drop { paths, .. } => {
+                    let _ = win.emit_to("main", "workbench-drag", false);
+                    workspace::dropped(win.app_handle().clone(), paths.clone());
+                }
+                tauri::DragDropEvent::Leave => {
+                    let _ = win.emit_to("main", "workbench-drag", false);
+                }
+                _ => (),
+            },
             tauri::WindowEvent::Destroyed => notify(win.app_handle()),
             _ => {}
         })
@@ -317,10 +351,10 @@ fn main() {
 #[test]
 fn limited_windows_cannot_manage_services_or_grants() {
     for label in ["quick", "project", "sample", "service"] {
-        for action in ["control", "privacy", "clear"] {
+        for action in ["control", "privacy", "clear", "edit"] {
             assert!(permit(label, action).is_err());
         }
     }
-    assert!(permit("project", "sample").is_ok());
-    assert!(permit("quick", "sample").is_ok());
+    assert!(permit("project", "sample").is_err());
+    assert!(permit("quick", "sample").is_err());
 }

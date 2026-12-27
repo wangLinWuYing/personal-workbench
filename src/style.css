@@ -16,6 +16,7 @@
 body {
   margin: 0;
   user-select: none;
+  -webkit-user-select: none;
 }
 button,
 select,
@@ -506,7 +507,7 @@ textarea {
   min-height: 60px;
   font-size: 14px;
 }
-.hit:first-of-type {
+.hit.chosen {
   background: #e8eaff;
 }
 .hit small {

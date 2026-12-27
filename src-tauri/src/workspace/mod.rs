@@ -1,0 +1,243 @@
+mod model;
+mod native;
+mod paths;
+mod store;
+#[cfg(test)]
+mod tests;
+
+use crate::{error, notify, permit, present, record, Answer};
+use model::{Action, Config, Kind};
+use paths::Pick;
+use rusqlite::Connection;
+use serde::Serialize;
+use std::{
+    fs::File,
+    path::{Path, PathBuf},
+    sync::{Mutex, MutexGuard},
+};
+pub use store::Overview;
+use store::{Job, Start, Store};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+
+pub struct Workspace {
+    state: Mutex<Store>,
+    // Serialize only native dispatch, never hold the database lock while waiting for an app.
+    launcher: Mutex<()>,
+    _lock: Option<File>,
+}
+
+impl Workspace {
+    pub fn new(dir: Option<&Path>) -> Answer<Self> {
+        let (db, lock) = if let Some(root) = dir {
+            let lock = File::options()
+                .read(true)
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .open(root.join("workbench.lock"))
+                .map_err(error)?;
+            lock.try_lock()
+                .map_err(|_| "此数据目录已在另一个工作台中打开")?;
+            (
+                Connection::open(root.join("workspace.sqlite3")).map_err(error)?,
+                Some(lock),
+            )
+        } else {
+            (Connection::open_in_memory().map_err(error)?, None)
+        };
+        Ok(Self {
+            state: Mutex::new(Store::new(db)?),
+            launcher: Mutex::new(()),
+            _lock: lock,
+        })
+    }
+    fn store(&self) -> Answer<MutexGuard<'_, Store>> {
+        self.state.lock().map_err(error)
+    }
+    pub fn snapshot(&self, label: &str) -> Answer<Option<Overview>> {
+        match label {
+            "main" | "quick" => self.store()?.overview(label == "main").map(Some),
+            "project" => self.store()?.current_only().map(Some),
+            _ => Ok(None),
+        }
+    }
+}
+
+pub fn can_inspect() -> bool {
+    native::trusted()
+}
+
+#[derive(Serialize, Clone)]
+struct DropSelection {
+    items: Vec<Pick>,
+    errors: Vec<String>,
+}
+
+// No IPC accepts a raw path for issuing native file selection authority.
+pub fn dropped(app: AppHandle, files: Vec<PathBuf>) {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut selected = DropSelection {
+            items: Vec::new(),
+            errors: Vec::new(),
+        };
+        if files.len() > 64 {
+            selected.errors.push("一次最多拖入 64 项".into());
+        }
+        for path in files.into_iter().take(64) {
+            match paths::pick(&path) {
+                Ok(item) => selected.items.push(item),
+                Err(e) => selected.errors.push(e),
+            }
+        }
+        if let Ok(mut store) = app.state::<Workspace>().store() {
+            for item in &selected.items {
+                store.choices.register(item);
+            }
+        }
+        let _ = app.emit_to("main", "workbench-files", selected);
+    });
+}
+
+#[tauri::command]
+pub async fn choose_location(
+    window: WebviewWindow,
+    app: AppHandle,
+    kind: Kind,
+) -> Answer<Option<Pick>> {
+    permit(window.label(), "edit")?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.run_on_main_thread(move || {
+        let _ = tx.send(native::choose(kind));
+    })
+    .map_err(error)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(path) = rx.recv().map_err(error)?? else {
+            return Ok(None);
+        };
+        let item = paths::pick(Path::new(&path))?;
+        match (kind, item.kind) {
+            (Kind::Root, Kind::Folder) | (Kind::Project, Kind::File | Kind::Folder) => (),
+            (expected, actual) if expected == actual => (),
+            _ => return Err("类型不匹配，请选择对应的文件、目录或应用".into()),
+        }
+        app.state::<Workspace>().store()?.choices.register(&item);
+        Ok(Some(item))
+    })
+    .await
+    .map_err(error)?
+}
+
+#[tauri::command]
+pub fn save_project(
+    window: WebviewWindow,
+    app: AppHandle,
+    id: Option<String>,
+    revision: u64,
+    config: Config,
+    forget: bool,
+) -> Answer<String> {
+    permit(window.label(), "edit")?;
+    let key = app
+        .state::<Workspace>()
+        .store()?
+        .save(id, revision, config, forget)?;
+    notify(&app);
+    Ok(key)
+}
+
+#[tauri::command]
+pub fn remove_project(
+    window: WebviewWindow,
+    app: AppHandle,
+    id: String,
+    revision: u64,
+) -> Answer<()> {
+    permit(window.label(), "edit")?;
+    app.state::<Workspace>().store()?.remove(&id, revision)?;
+    notify(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn select_project(
+    window: WebviewWindow,
+    app: AppHandle,
+    id: String,
+    details: bool,
+) -> Answer<()> {
+    if !matches!(window.label(), "main" | "project" | "quick") {
+        return Err("此窗口无法切换项目".into());
+    }
+    {
+        let state = app.state::<Workspace>();
+        let mut store = state.store()?;
+        store.ensure_current(window.label(), &id)?;
+        store.select(&id)?;
+    }
+    notify(&app);
+    if details {
+        present(&app, "main")?;
+        app.emit_to("main", "show-project", &id).map_err(error)?;
+    }
+    Ok(())
+}
+
+fn execute(app: &AppHandle, job: &Job, source: &str) -> Answer<()> {
+    let state = app.state::<Workspace>();
+    loop {
+        let guard = state.launcher.lock().map_err(error)?;
+        let Some(task) = state.store()?.next(job)? else {
+            break;
+        };
+        notify(app);
+        let outcome = native::launch(&task.target, task.previous.as_deref(), job.force);
+        let done = state.store()?.finish(job, &task, outcome)?;
+        drop(guard);
+        notify(app);
+        if done {
+            break;
+        }
+    }
+    let summary = {
+        let store = state.store()?;
+        let p = store.get(&job.project)?;
+        if p.run.as_ref().is_none_or(|r| r.id != job.run) {
+            return Ok(());
+        }
+        p.summary(false)?
+    };
+    let msg = format!(
+        "启动结果 · 已完成 {} 项，未确认 {} 项，未完成 {} 项",
+        summary.done, summary.unknown, summary.failed
+    );
+    record(app, source, &msg)
+}
+
+#[tauri::command]
+pub fn launch_project(
+    window: WebviewWindow,
+    app: AppHandle,
+    id: String,
+    revision: u64,
+    action: Action,
+) -> Answer<Option<String>> {
+    let source = window.label().to_owned();
+    let start = app
+        .state::<Workspace>()
+        .store()?
+        .begin(&id, revision, &source, action)?;
+    notify(&app);
+    match start {
+        Start::Work(job) => {
+            tauri::async_runtime::spawn_blocking(move || {
+                if let Err(e) = execute(&app, &job, &source) {
+                    let _ = app.emit_to("main", "launch-error", e);
+                    notify(&app);
+                }
+            });
+            Ok(None)
+        }
+        Start::Joined => Ok(Some("已处理相同请求，请查看当前结果".into())),
+        Start::Updated(s) => Ok(Some(s.into())),
+    }
+}
