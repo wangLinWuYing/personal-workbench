@@ -97,6 +97,7 @@ export type Page =
   | 'board'
   | 'library'
   | 'memory'
+  | 'reports'
   | 'home'
   | 'project'
   | 'windows'
@@ -117,6 +118,7 @@ export type Commands = {
 }
 export type Actions = Commands & {
   navigate: (page: Page) => void
+  reports: (project: string | null) => void
   memory: (project: string | null) => void
   library: (project: string | null) => void
   board: (p: Summary) => Promise<void>

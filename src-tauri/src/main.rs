@@ -257,6 +257,7 @@ fn main() {
             workspace::library::media_show,
             workspace::library::media_file,
             workspace::library::app_icon,
+            workspace::reports::reports,
             workspace::memory::memory_view,
             workspace::memory::memory_edit,
             workspace::memory::memory_check,
@@ -278,6 +279,7 @@ fn main() {
             };
             let ws = Workspace::new(dir.as_deref())?;
             app.manage(Center::new(&ws)?);
+            app.manage(workspace::reports::Jobs::default());
             app.manage(ws);
             Center::start(app.handle().clone());
             workspace::memory::start(app.handle().clone(), dir.as_deref());
@@ -355,7 +357,7 @@ fn main() {
 #[test]
 fn limited_windows_cannot_manage_services_or_grants() {
     for label in ["quick", "project", "sample", "service"] {
-        for action in ["control", "privacy", "clear", "edit", "memory"] {
+        for action in ["control", "privacy", "clear", "edit", "memory", "reports"] {
             assert!(permit(label, action).is_err());
         }
     }

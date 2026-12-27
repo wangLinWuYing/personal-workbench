@@ -4,14 +4,17 @@ fn main() {
         println!("cargo:rerun-if-changed=native/terminal.h");
         println!("cargo:rerun-if-changed=native/center.m");
         println!("cargo:rustc-link-arg=-Wl,-weak_framework,ScreenCaptureKit");
+        println!("cargo:rerun-if-changed=native/reports.m");
         cc::Build::new()
             .file("native/mac.m")
             .file("native/center.m")
+            .file("native/reports.m")
             .flag("-fobjc-arc")
             .flag("-fblocks")
             .flag("-mmacosx-version-min=11.0")
             .compile("workbench_native");
         for name in [
+            "Security",
             "AppKit",
             "ApplicationServices",
             "ImageIO",

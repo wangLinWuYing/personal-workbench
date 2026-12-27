@@ -1,6 +1,6 @@
 {
   "name": "personal-workbench",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "tauri": "tauri",
     "test": "cargo test --locked --manifest-path src-tauri/Cargo.toml",
-    "test:macos": "mkdir -p src-tauri/target && xcrun clang -fobjc-arc -fblocks -Wall -Wextra -Werror -mmacosx-version-min=11.0 -fsyntax-only src-tauri/native/center.m && xcrun clang -fobjc-arc -Wall -Wextra -Werror -framework ImageIO -framework AppKit -framework ApplicationServices -framework UniformTypeIdentifiers src-tauri/native/tests.m -o src-tauri/target/test-native && src-tauri/target/test-native",
+    "test:macos": "mkdir -p src-tauri/target && xcrun clang -fobjc-arc -fblocks -Wall -Wextra -Werror -mmacosx-version-min=11.0 -fsyntax-only src-tauri/native/center.m src-tauri/native/reports.m && xcrun clang -fobjc-arc -Wall -Wextra -Werror -framework ImageIO -framework AppKit -framework ApplicationServices -framework UniformTypeIdentifiers src-tauri/native/tests.m -o src-tauri/target/test-native && src-tauri/target/test-native",
     "desktop": "tauri dev",
     "bundle": "tauri build --bundles app"
   },

@@ -89,6 +89,7 @@ impl Store {
         .map_err(error)?;
         super::library::init(&db)?;
         super::memory::init(&db)?;
+        super::reports::init(&db)?;
         super::layout::init(&db)?;
         let active: Option<String> = db
             .query_row(

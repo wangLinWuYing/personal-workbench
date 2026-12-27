@@ -47,13 +47,15 @@ import { ServiceWidget, AlertCount } from './center/Widgets'
 import './center/center.css'
 import { MemoryPage } from './memory/Memory'
 import './memory/memory.css'
+import { Reports } from './reports/Reports'
+import './reports/reports.css'
 
 const current = getCurrentWindow()
 const label = current.label
 const utilityPages = [
   ['windows', '窗口与权限', AppWindow],
   ['logs', '活动记录', History],
-  ['privacy', 'AI 资料预览', Sparkles],
+  ['reports', '汇总与交接', Sparkles],
 ] as const
 
 function App() {
@@ -203,6 +205,10 @@ function App() {
     edit: (request) => {
       if (request.project?.busy) return tell('项目正在启动，请稍后再编辑')
       setEditor(request)
+    },
+    reports(project) {
+      setScope(project)
+      navigate('reports')
     },
     memory(project) {
       setScope(project)
@@ -390,11 +396,12 @@ function App() {
             <button
               key={id}
               className={page === id ? 'active' : ''}
-              onClick={() => navigate(id)}
+              onClick={() =>
+                id === 'reports' ? actions.reports(null) : navigate(id)
+              }
             >
               <I size={16} />
               {name}
-              {id === 'privacy' && <span className="badge">样例</span>}
             </button>
           ))}
         </nav>
@@ -403,7 +410,7 @@ function App() {
             <Database size={14} />
             本机存储
           </span>
-          <small>M4 · 工作记忆</small>
+          <small>M5 · 汇总与交接</small>
         </div>
       </aside>
       <main>
@@ -428,6 +435,8 @@ function App() {
         >
           {page === 'service' ? (
             <Center data={data} a={actions} projects={space.projects} />
+          ) : page === 'reports' ? (
+            <Reports a={actions} projects={space.projects} scope={scope} />
           ) : page === 'memory' ? (
             <MemoryPage
               a={actions}
@@ -473,7 +482,7 @@ function App() {
                   ? '拖入窗口即可关联资源'
                   : page === 'privacy'
                     ? '仅使用独立样例数据'
-                    : '个人工作台 · 0.5.0'}
+                    : '个人工作台 · 0.6.0'}
           </span>
         </footer>
       </main>

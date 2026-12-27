@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { send, type Impact } from '../reports/model'
+import { useEffect, useState } from 'react'
 import { PencilLine, Trash2 } from 'lucide-react'
 import { Card } from '../ui'
 import { Modal } from '../desk/Assets'
@@ -148,10 +149,12 @@ export function stamp(t: number) {
   return new Date(t * 1000).toLocaleString('zh-CN', { hour12: false })
 }
 export function Detail({
+  toggle = false,
   row,
   projects,
   close,
 }: {
+  toggle?: boolean
   row: Entry
   projects: Project[]
   close: () => void
@@ -161,6 +164,13 @@ export function Detail({
   const [confirm, ask] = useState(false)
   const [busy, working] = useState(false)
   const [error, warn] = useState('')
+  const [impact, list] = useState<Impact[]>()
+  const [selected, select] = useState<string[]>([])
+  useEffect(() => {
+    void send<Impact[]>('impact', { id: row.id })
+      .then(list)
+      .catch((e) => warn(String(e)))
+  }, [row.id])
   const note = row.kind === 'note'
   async function submit() {
     working(true)
@@ -168,9 +178,12 @@ export function Detail({
     const { id, revision } = row
     try {
       await edit(
-        confirm
-          ? { type: 'delete', id, revision }
-          : { type: 'update', id, revision, title, detail },
+        toggle
+          ? { type: 'toggle', id, revision }
+          : confirm
+            ? { type: 'delete', id, revision }
+            : { type: 'update', id, revision, title, detail },
+        { seen: impact?.map((x) => x.id) ?? [], selected },
       )
       close()
     } catch (e) {
@@ -203,7 +216,11 @@ export function Detail({
           ) : null}
           {row.edited && <span>上次更正于 {stamp(row.edited)}</span>}
         </div>
-        {note ? (
+        {toggle ? (
+          <b>
+            {row.done ? '恢复待办' : '完成待办'} · {row.detail}
+          </b>
+        ) : note ? (
           <Categories value={title} change={setTitle} />
         ) : (
           <input
@@ -213,23 +230,64 @@ export function Detail({
             onChange={(e) => setTitle(e.target.value)}
           />
         )}
-        <textarea
-          aria-label="记录内容"
-          value={detail}
-          maxLength={12000}
-          onChange={(e) => setDetail(e.target.value)}
-        />
+        {!toggle && (
+          <textarea
+            aria-label="记录内容"
+            value={detail}
+            maxLength={12000}
+            onChange={(e) => setDetail(e.target.value)}
+          />
+        )}
+        {impact && impact.length > 0 && (
+          <div className="rp-impact">
+            <div className="rp-row">
+              <b className="grow">同步到历史报告 · {impact.length}</b>
+              <button
+                className="link"
+                onClick={() =>
+                  select(
+                    selected.length === impact.length
+                      ? []
+                      : impact.map((x) => x.id),
+                  )
+                }
+              >
+                {selected.length === impact.length ? '全部取消' : '全选'}
+              </button>
+            </div>
+            <small>
+              勾选后用仍有效的原始记录在本机重写对应项目段落，原 AI
+              摘要和临时补充内容会被替换。未勾选的报告可能仍包含原记录。
+            </small>
+            {impact.map((x) => (
+              <label key={x.id} className="rp-row">
+                <input
+                  type="checkbox"
+                  checked={selected.includes(x.id)}
+                  onChange={(e) =>
+                    select(
+                      e.target.checked
+                        ? [...selected, x.id]
+                        : selected.filter((id) => id !== x.id),
+                    )
+                  }
+                />
+                {x.title} · {stamp(x.created)}
+              </label>
+            ))}
+          </div>
+        )}
         <small>
           {confirm
             ? '确定永久删除这条记录？此操作无法撤销。'
             : note
               ? '笔记长期保存在本机。'
-              : '自动记录自发现起保留 90 天。更正和删除只影响时间线，源文件不变。'}
+              : '自动记录自发现起保留 90 天。更正和删除不影响源文件。'}
         </small>
       </div>
       {error && <div className="inline-error">{error}</div>}
       <div className="sheet-actions">
-        {!confirm && (
+        {!confirm && !toggle && (
           <button disabled={busy} className="danger" onClick={() => ask(true)}>
             <Trash2 size={14} />
             删除
@@ -246,14 +304,16 @@ export function Detail({
           className={confirm ? 'danger' : 'primary'}
           disabled={
             busy ||
-            (!confirm &&
+            !impact ||
+            (!toggle &&
+              !confirm &&
               (!title.trim() ||
                 !detail.trim() ||
                 (title === row.title && detail === row.detail)))
           }
           onClick={submit}
         >
-          {confirm ? '确认删除' : '保存更正'}
+          {toggle ? '确认修改' : confirm ? '确认删除' : '保存更正'}
         </button>
       </div>
     </Modal>

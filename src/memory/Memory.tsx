@@ -1,3 +1,4 @@
+import { send, type Impact } from '../reports/model'
 import { useEffect, useRef, useState, Fragment } from 'react'
 import {
   ChevronRight,
@@ -156,6 +157,7 @@ export function MemoryPage({
   active,
 }: Props & { setScope: (p: string | null) => void; active?: string }) {
   const [row, open] = useState<Entry>()
+  const [toggle, setToggle] = useState(false)
   const [days, range] = useState(0)
   const [date, pickDate] = useState(() =>
     new Date().toLocaleDateString('sv-SE'),
@@ -245,6 +247,9 @@ export function MemoryPage({
           ))}
         </div>
         <span className="grow" />
+        <button className="link" onClick={() => a.reports(scope)}>
+          汇总
+        </button>
         <button disabled={busy || !projects.length} onClick={refresh}>
           <RefreshCw size={14} />
           {busy ? '补查中…' : scope ? '补查项目' : '全部补查'}
@@ -344,11 +349,20 @@ export function MemoryPage({
                         type="checkbox"
                         checked={x.done}
                         onChange={() =>
-                          void edit({
-                            type: 'toggle',
-                            id: x.id,
-                            revision: x.revision,
-                          }).catch((e) => a.tell(String(e)))
+                          void send<Impact[]>('impact', { id: x.id })
+                            .then((affected) => {
+                              if (affected.length) {
+                                setToggle(true)
+                                open(x)
+                                return
+                              }
+                              return edit({
+                                type: 'toggle',
+                                id: x.id,
+                                revision: x.revision,
+                              })
+                            })
+                            .catch((e) => a.tell(String(e)))
                         }
                       />
                     ) : (
@@ -441,7 +455,15 @@ export function MemoryPage({
         </div>
       </div>
       {row && (
-        <Detail projects={projects} row={row} close={() => open(undefined)} />
+        <Detail
+          projects={projects}
+          row={row}
+          toggle={toggle}
+          close={() => {
+            open(undefined)
+            setToggle(false)
+          }}
+        />
       )}
     </>
   )

@@ -54,7 +54,10 @@ type Edit =
         | { type: 'update'; title: string; detail: string }
         | { type: 'delete' | 'toggle' }
       ))
-export const edit = (edit: Edit) => invoke<void>('memory_edit', { edit })
+export const edit = (
+  edit: Edit,
+  sync?: { seen: string[]; selected: string[] },
+) => invoke<void>('memory_edit', { edit, sync })
 export const check = (project: string | null) =>
   invoke<{ added: number; failed: number }>('memory_check', { project })
 export function projectName(row: Entry, projects: Project[]) {

@@ -5,6 +5,7 @@ pub mod memory;
 mod model;
 mod native;
 mod paths;
+pub mod reports;
 mod store;
 #[cfg(test)]
 mod tests;

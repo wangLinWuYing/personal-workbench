@@ -35,7 +35,7 @@ fn category(name: &str) -> Kind {
     let lower = name.to_ascii_lowercase();
     let base = lower.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
     match base {
-        "ollama" | "llama-server" | "lm studio" | "llama-box" | "lms" | "mlx_lm.server" => Kind::Ai,
+        "llama-server" | "lm studio" | "llama-box" | "lms" | "mlx_lm.server" => Kind::Ai,
         "postgres" | "postmaster" | "mysqld" | "mariadbd" | "redis-server" | "valkey-server"
         | "mongod" | "clickhouse" => Kind::Database,
         "node" | "nodejs" | "deno" | "bun" | "python" | "ruby" | "php" | "uvicorn" | "vite"

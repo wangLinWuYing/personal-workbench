@@ -324,6 +324,22 @@ impl Store {
             states,
         })
     }
+    pub(super) fn edit_with_reports(
+        &self,
+        edit: Edit,
+        sync: Option<super::reports::SyncChoice>,
+    ) -> Answer<()> {
+        let key = match &edit {
+            Edit::Note { .. } => return self.edit_memory(edit),
+            Edit::Toggle { id, .. } | Edit::Delete { id, .. } | Edit::Update { id, .. } => {
+                id.clone()
+            }
+        };
+        let tx = self.db.unchecked_transaction().map_err(error)?;
+        self.edit_memory(edit)?;
+        super::reports::synchronize(&tx, &key, sync)?;
+        tx.commit().map_err(error)
+    }
     fn edit_memory(&self, edit: Edit) -> Answer<()> {
         let at = now();
         let n = match edit {
@@ -394,10 +410,17 @@ pub async fn memory_view(window: WebviewWindow, app: AppHandle, query: Query) ->
         .map_err(error)?
 }
 #[tauri::command]
-pub async fn memory_edit(window: WebviewWindow, app: AppHandle, edit: Edit) -> Answer<()> {
+pub async fn memory_edit(
+    window: WebviewWindow,
+    app: AppHandle,
+    edit: Edit,
+    sync: Option<super::reports::SyncChoice>,
+) -> Answer<()> {
     permit(window.label(), "memory")?;
     tauri::async_runtime::spawn_blocking(move || {
-        app.state::<Workspace>().store()?.edit_memory(edit)?;
+        app.state::<Workspace>()
+            .store()?
+            .edit_with_reports(edit, sync)?;
         changed(&app);
         Ok(())
     })
