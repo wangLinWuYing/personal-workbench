@@ -1,4 +1,4 @@
-mod scan;
+pub(super) mod scan;
 #[cfg(test)]
 mod tests;
 use super::{
@@ -158,14 +158,24 @@ impl Store {
             return Err("一次可关联 1 到 500 项素材".into());
         }
         let tx = self.db.transaction().map_err(error)?;
+        let mut count = 0;
         for key in ids {
             let sql = if link {
                 "INSERT OR IGNORE INTO media_links(asset,project) VALUES(?1,?2)"
             } else {
                 "DELETE FROM media_links WHERE asset=?1 AND project=?2"
             };
-            tx.execute(sql, params![key, project])
+            count += tx
+                .execute(sql, params![key, project])
                 .map_err(|_| "素材已变更，请刷新后重试")?;
+        }
+        if count > 0 {
+            let title = if link {
+                "关联素材"
+            } else {
+                "解除素材关联"
+            };
+            super::memory::action(&tx, project, "main", title, &format!("{count} 项素材"))?;
         }
         tx.commit().map_err(error)
     }
@@ -348,7 +358,9 @@ pub async fn media_change(window: WebviewWindow, app: AppHandle, change: Change)
                     return Ok(());
                 }
                 Change::Link { ids, project, link } => {
-                    return ws.store()?.link_assets(&ids, &project, link)
+                    ws.store()?.link_assets(&ids, &project, link)?;
+                    super::memory::changed(&app);
+                    return Ok(());
                 }
                 _ => (),
             }

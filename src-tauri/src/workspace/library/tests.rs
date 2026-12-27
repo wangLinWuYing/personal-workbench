@@ -228,3 +228,25 @@ fn macos_generates_png_previews() {
         .unwrap()
         .starts_with("data:image/png;base64,iVBOR"));
 }
+
+#[test]
+fn timeline_counts_changed_links_once_per_batch() {
+    let tmp = Temp::new();
+    let mut s = store();
+    let [project, _] = pair(&mut s);
+    for name in ["one.png", "two.png"] {
+        fs::write(tmp.0.join(name), "fixture").unwrap();
+    }
+    register(&mut s, &tmp.0);
+    refresh(&mut s);
+    let ids: Vec<_> = view(&s, By::Location)
+        .items
+        .into_iter()
+        .map(|a| a.id)
+        .collect();
+    for link in [true, true, false, false] {
+        s.link_assets(&ids, &project, link).unwrap();
+    }
+    let count:u64=s.db.query_row("SELECT count(*) FROM memory_entries WHERE project=?1 AND kind='action' AND detail='2 项素材'",[project],|r|r.get(0)).unwrap();
+    assert_eq!(count, 2);
+}

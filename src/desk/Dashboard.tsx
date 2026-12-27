@@ -1,3 +1,4 @@
+import { MemoryCard } from '../memory/Memory'
 import { useEffect, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import {
@@ -16,7 +17,6 @@ import {
   Plus,
   RefreshCw,
   Settings2,
-  Sparkles,
 } from 'lucide-react'
 import { useApps } from '../center/model'
 import { Favorite, MiniServices } from '../center/Widgets'
@@ -32,7 +32,6 @@ import {
   api,
   description,
   progress,
-  when,
   type Actions,
   type Project,
 } from '../projects/model'
@@ -369,7 +368,6 @@ export function Dashboard({ p, projects, a, scoped, show, tick }: Props) {
       used.add(app.name)
       return true
     })
-  const recent = scopedProjects.filter((x) => x.at).slice(0, 3)
   const create = () => a.edit({ tab: 'info' })
   function render(t: Tile) {
     const title = modules[t.kind]
@@ -459,42 +457,7 @@ export function Dashboard({ p, projects, a, scoped, show, tick }: Props) {
           </Card>
         )
       case 'memory':
-        return (
-          <Card
-            title={title}
-            extra={
-              <button className="link" onClick={() => a.navigate('logs')}>
-                活动记录
-                <ChevronRight size={13} />
-              </button>
-            }
-          >
-            <div className="memory-list">
-              {recent.length ? (
-                recent.map((x) => (
-                  <button key={x.id} onClick={() => a.switchTo(x)}>
-                    <span className="grow">
-                      <b className="truncate">
-                        {project ? x.runTitle : x.name + ' · ' + x.runTitle}
-                      </b>
-                      <small className="truncate">{progress(x)}</small>
-                    </span>
-                    <small>{when(x.at!)}</small>
-                  </button>
-                ))
-              ) : (
-                <p>继续项目后，这里会显示最近启动的方案和完成情况。</p>
-              )}
-            </div>
-            <button
-              className="link memory-note"
-              onClick={() => a.navigate('privacy')}
-            >
-              <Sparkles size={13} />
-              AI 资料预览 · 样例
-            </button>
-          </Card>
-        )
+        return <MemoryCard projects={projects} scope={project} a={a} />
       case 'assets':
         return (
           <Card

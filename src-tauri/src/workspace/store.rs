@@ -64,6 +64,12 @@ impl Outcome {
     }
 }
 
+enum Write {
+    Settings,
+    Start,
+    Progress,
+}
+
 impl Store {
     pub fn new(db: Connection) -> Answer<Self> {
         db.execute_batch(
@@ -82,6 +88,7 @@ impl Store {
         )
         .map_err(error)?;
         super::library::init(&db)?;
+        super::memory::init(&db)?;
         super::layout::init(&db)?;
         let active: Option<String> = db
             .query_row(
@@ -150,7 +157,7 @@ impl Store {
             .ok_or_else(|| "项目已移除，请刷新".into())
     }
 
-    fn commit(&mut self, record: Record, select: bool) -> Answer<()> {
+    fn commit(&mut self, record: Record, write: Write) -> Answer<()> {
         let tx = self.db.transaction().map_err(error)?;
         let doc = serde_json::to_string(&record).map_err(error)?;
         tx.execute(
@@ -159,6 +166,13 @@ impl Store {
             params![record.id, record.config.root, doc],
         )
         .map_err(error)?;
+        let old = self.projects.iter().find(|p| p.id == record.id);
+        match write {
+            Write::Settings => super::memory::settings(&tx, old, &record)?,
+            Write::Progress => super::memory::launch(&tx, old, &record)?,
+            Write::Start => (),
+        }
+        let select = !matches!(write, Write::Progress);
         if select {
             tx.execute(
                 "UPDATE current_project SET project=?1 WHERE singleton=1",
@@ -229,7 +243,7 @@ impl Store {
             run,
             receipts,
         };
-        self.commit(record, true)?;
+        self.commit(record, Write::Settings)?;
         self.recent.remove(&id);
         Ok(id)
     }
@@ -361,7 +375,7 @@ impl Store {
                     item.message = "已取消，未打开".into();
                 }
             }
-            self.commit(p, false)?;
+            self.commit(p, Write::Progress)?;
             return Ok(Start::Updated("已取消尚未启动的目标"));
         }
         if revision != p.revision {
@@ -390,7 +404,7 @@ impl Store {
                         item.can_confirm = false;
                         p.run = Some(r);
                         p.remember_success();
-                        self.commit(p, false)?;
+                        self.commit(p, Write::Progress)?;
                         return Ok(Start::Updated("已确认打开"));
                     }
                     Action::Manual { .. } if item.status == Status::Unknown => force = true,
@@ -448,7 +462,7 @@ impl Store {
             force,
         };
         p.run = Some(run);
-        self.commit(p, true)?;
+        self.commit(p, Write::Start)?;
         self.recent.insert(key.to_string(), Instant::now());
         Ok(Start::Work(job))
     }
@@ -482,7 +496,7 @@ impl Store {
             .filter_map(|record| record.receipts.get(&key))
             .max_by_key(|receipt| receipt.at)
             .map(|receipt| receipt.instance.clone());
-        self.commit(p, false)?;
+        self.commit(p, Write::Progress)?;
         Ok(Some(Task {
             index,
             target,
@@ -518,7 +532,7 @@ impl Store {
         if done {
             p.remember_success();
         }
-        self.commit(p, false)?;
+        self.commit(p, Write::Progress)?;
         Ok(done)
     }
 }

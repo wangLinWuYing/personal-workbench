@@ -96,6 +96,7 @@ export type Snapshot = {
 export type Page =
   | 'board'
   | 'library'
+  | 'memory'
   | 'home'
   | 'project'
   | 'windows'
@@ -116,6 +117,7 @@ export type Commands = {
 }
 export type Actions = Commands & {
   navigate: (page: Page) => void
+  memory: (project: string | null) => void
   library: (project: string | null) => void
   board: (p: Summary) => Promise<void>
   switchTo: (p: Summary) => Promise<void>

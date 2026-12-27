@@ -646,7 +646,7 @@ export function Editor({ request, close, saved, onDrop }: Props) {
             <>
               <span className="grow">
                 {ask === 'remove'
-                  ? '移除本机项目配置与启动记录？磁盘文件会保留。'
+                  ? '移除项目配置、启动和自动记录？笔记会保留在全部项目的工作记忆中，磁盘文件不变。'
                   : '放弃未保存的更改？'}
               </span>
               <button onClick={() => setAsk(null)}>返回</button>

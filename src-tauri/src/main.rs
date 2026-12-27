@@ -257,6 +257,9 @@ fn main() {
             workspace::library::media_show,
             workspace::library::media_file,
             workspace::library::app_icon,
+            workspace::memory::memory_view,
+            workspace::memory::memory_edit,
+            workspace::memory::memory_check,
             workspace::launch_project
         ])
         .setup(|app| {
@@ -277,6 +280,7 @@ fn main() {
             app.manage(Center::new(&ws)?);
             app.manage(ws);
             Center::start(app.handle().clone());
+            workspace::memory::start(app.handle().clone(), dir.as_deref());
             let db = match dir {
                 Some(root) => Connection::open(root.join("m0.sqlite3"))?,
                 None => Connection::open_in_memory()?,
@@ -351,7 +355,7 @@ fn main() {
 #[test]
 fn limited_windows_cannot_manage_services_or_grants() {
     for label in ["quick", "project", "sample", "service"] {
-        for action in ["control", "privacy", "clear", "edit"] {
+        for action in ["control", "privacy", "clear", "edit", "memory"] {
             assert!(permit(label, action).is_err());
         }
     }

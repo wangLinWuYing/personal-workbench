@@ -56,7 +56,7 @@ fn timestamp(t: std::io::Result<std::time::SystemTime>) -> u64 {
         .map(|d| d.as_millis() as u64)
         .unwrap_or_default()
 }
-fn identity(meta: &fs::Metadata, path: &str) -> String {
+pub(in crate::workspace) fn identity(meta: &fs::Metadata, path: &str) -> String {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
@@ -72,7 +72,7 @@ fn identity(meta: &fs::Metadata, path: &str) -> String {
     path.into()
 }
 
-fn ignored(name: &str) -> bool {
+pub(in crate::workspace) fn ignored(name: &str) -> bool {
     name.starts_with('.')
         || matches!(
             name,

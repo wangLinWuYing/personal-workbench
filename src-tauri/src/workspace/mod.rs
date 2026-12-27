@@ -1,6 +1,7 @@
 pub mod center;
 pub mod layout;
 pub mod library;
+pub mod memory;
 mod model;
 mod native;
 mod paths;
@@ -146,6 +147,7 @@ pub fn save_project(
         .state::<Workspace>()
         .store()?
         .save(id, revision, config, forget)?;
+    memory::check(&app, Some(&key));
     notify(&app);
     Ok(key)
 }
@@ -159,6 +161,7 @@ pub fn remove_project(
 ) -> Answer<()> {
     permit(window.label(), "edit")?;
     app.state::<Workspace>().store()?.remove(&id, revision)?;
+    memory::check(&app, None);
     notify(&app);
     Ok(())
 }
@@ -179,6 +182,7 @@ pub fn select_project(
         store.ensure_current(window.label(), &id)?;
         store.select(&id)?;
     }
+    memory::check(&app, Some(&id));
     notify(&app);
     if details {
         present(&app, "main")?;
@@ -231,6 +235,7 @@ pub fn launch_project(
         .state::<Workspace>()
         .store()?
         .begin(&id, revision, &source, action)?;
+    memory::check(&app, Some(&id));
     notify(&app);
     match start {
         Start::Work(job) => {

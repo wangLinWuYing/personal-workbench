@@ -1,0 +1,261 @@
+import { useState } from 'react'
+import { PencilLine, Trash2 } from 'lucide-react'
+import { Card } from '../ui'
+import { Modal } from '../desk/Assets'
+import { type Project } from '../projects/model'
+import { edit, projectName, sources, type Entry } from './model'
+
+const categories = ['笔记', '决定', '验证', '待办']
+const hints = [
+  '记录刚才的进展或想法…',
+  '做了什么决定？为什么？',
+  '验证了什么？结果如何？',
+  '下一步要做什么？',
+]
+function Categories({
+  value,
+  change,
+}: {
+  value: string
+  change: (type: string) => void
+}) {
+  return (
+    <div className="segmented memo-types">
+      {categories.map((x) => (
+        <button key={x} aria-pressed={value === x} onClick={() => change(x)}>
+          {x}
+        </button>
+      ))}
+    </div>
+  )
+}
+export function ProjectSelect({
+  value,
+  projects,
+  select,
+  all = false,
+}: {
+  value: string
+  projects: Project[]
+  select: (id: string) => void
+  all?: boolean
+}) {
+  return (
+    <select
+      className="memo-select"
+      aria-label={all ? '时间线范围' : '笔记所属项目'}
+      value={value}
+      onChange={(e) => select(e.target.value)}
+    >
+      {all && <option value="">全部项目</option>}
+      {projects.map((x) => (
+        <option key={x.id} value={x.id}>
+          {x.name}
+        </option>
+      ))}
+    </select>
+  )
+}
+
+type Draft = { title: string; detail: string }
+export function Composer({
+  projects,
+  scope,
+  active,
+  saved,
+}: {
+  projects: Project[]
+  scope: string | null
+  active?: string
+  saved: () => void
+}) {
+  const [selected, select] = useState(active)
+  const project =
+    scope ?? projects.find((x) => x.id === selected)?.id ?? projects[0].id
+  const [drafts, set] = useState<Record<string, Draft>>({})
+  const { title, detail } = drafts[project] ?? { title: '笔记', detail: '' }
+  function update(draft: Draft) {
+    set((all) => ({ ...all, [project]: draft }))
+  }
+  const [busy, working] = useState(false)
+  const [error, warn] = useState('')
+  async function save() {
+    if (busy || !detail.trim()) return
+    working(true)
+    warn('')
+    try {
+      await edit({ type: 'note', title, detail, project })
+      update({ title, detail: '' })
+      saved()
+    } catch (e) {
+      warn(String(e))
+    } finally {
+      working(false)
+    }
+  }
+  return (
+    <Card
+      title="快速笔记"
+      style="memo-compose"
+      extra={<PencilLine size={16} />}
+    >
+      <fieldset disabled={busy}>
+        {scope ? (
+          <b className="truncate">
+            {projects.find((x) => x.id === scope)?.name}
+          </b>
+        ) : (
+          <ProjectSelect projects={projects} value={project} select={select} />
+        )}
+        <Categories
+          value={title}
+          change={(title) => update({ title, detail })}
+        />
+        <textarea
+          value={detail}
+          aria-label="笔记内容"
+          maxLength={12000}
+          placeholder={hints[categories.indexOf(title)]}
+          onChange={(e) => update({ title, detail: e.target.value })}
+          onKeyDown={(e) => {
+            if (
+              (e.metaKey || e.ctrlKey) &&
+              e.key === 'Enter' &&
+              !e.nativeEvent.isComposing
+            ) {
+              e.preventDefault()
+              void save()
+            }
+          }}
+        />
+        {error && <small role="alert">{error}</small>}
+        <div className="memo-line">
+          <small className="grow">仅存本机</small>
+          <button
+            className="primary"
+            disabled={!detail.trim()}
+            title="⌘ / Ctrl + Enter"
+            onClick={save}
+          >
+            {busy ? '保存中…' : '保存' + title}
+          </button>
+        </div>
+      </fieldset>
+    </Card>
+  )
+}
+export function stamp(t: number) {
+  return new Date(t * 1000).toLocaleString('zh-CN', { hour12: false })
+}
+export function Detail({
+  row,
+  projects,
+  close,
+}: {
+  row: Entry
+  projects: Project[]
+  close: () => void
+}) {
+  const [title, setTitle] = useState(row.title)
+  const [detail, setDetail] = useState(row.detail)
+  const [confirm, ask] = useState(false)
+  const [busy, working] = useState(false)
+  const [error, warn] = useState('')
+  const note = row.kind === 'note'
+  async function submit() {
+    working(true)
+    warn('')
+    const { id, revision } = row
+    try {
+      await edit(
+        confirm
+          ? { type: 'delete', id, revision }
+          : { type: 'update', id, revision, title, detail },
+      )
+      close()
+    } catch (e) {
+      warn(String(e))
+      working(false)
+    }
+  }
+  return (
+    <Modal
+      title={projectName(row, projects) + ' · 记录详情'}
+      close={() => {
+        if (!busy) close()
+      }}
+      style="memo-detail"
+    >
+      <div className="sheet-body">
+        <div className="memo-info">
+          <b>
+            {sources[row.source]} ·{' '}
+            {row.kind === 'file' || row.kind === 'git' ? '发现于' : '记录于'}{' '}
+            {stamp(row.observed)}
+          </b>
+          {row.occurred && row.since ? (
+            <span>
+              {row.kind === 'git' ? '提交时间' : '文件修改时间'}{' '}
+              {stamp(row.occurred)}
+            </span>
+          ) : row.since ? (
+            <span>上次检查于 {stamp(row.since)}，实际发生时间未知。</span>
+          ) : null}
+          {row.edited && <span>上次更正于 {stamp(row.edited)}</span>}
+        </div>
+        {note ? (
+          <Categories value={title} change={setTitle} />
+        ) : (
+          <input
+            aria-label="记录标题"
+            value={title}
+            maxLength={250}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+        )}
+        <textarea
+          aria-label="记录内容"
+          value={detail}
+          maxLength={12000}
+          onChange={(e) => setDetail(e.target.value)}
+        />
+        <small>
+          {confirm
+            ? '确定永久删除这条记录？此操作无法撤销。'
+            : note
+              ? '笔记长期保存在本机。'
+              : '自动记录自发现起保留 90 天。更正和删除只影响时间线，源文件不变。'}
+        </small>
+      </div>
+      {error && <div className="inline-error">{error}</div>}
+      <div className="sheet-actions">
+        {!confirm && (
+          <button disabled={busy} className="danger" onClick={() => ask(true)}>
+            <Trash2 size={14} />
+            删除
+          </button>
+        )}
+        <span className="grow" />
+        <button
+          disabled={busy}
+          onClick={() => (confirm ? ask(false) : close())}
+        >
+          取消
+        </button>
+        <button
+          className={confirm ? 'danger' : 'primary'}
+          disabled={
+            busy ||
+            (!confirm &&
+              (!title.trim() ||
+                !detail.trim() ||
+                (title === row.title && detail === row.detail)))
+          }
+          onClick={submit}
+        >
+          {confirm ? '确认删除' : '保存更正'}
+        </button>
+      </div>
+    </Modal>
+  )
+}

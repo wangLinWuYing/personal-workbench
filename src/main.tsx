@@ -5,6 +5,7 @@ import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
   AppWindow,
+  NotebookTabs,
   Database,
   FolderPlus,
   History,
@@ -44,6 +45,8 @@ import './desk/desk.css'
 import { Center } from './center/Center'
 import { ServiceWidget, AlertCount } from './center/Widgets'
 import './center/center.css'
+import { MemoryPage } from './memory/Memory'
+import './memory/memory.css'
 
 const current = getCurrentWindow()
 const label = current.label
@@ -201,6 +204,10 @@ function App() {
       if (request.project?.busy) return tell('项目正在启动，请稍后再编辑')
       setEditor(request)
     },
+    memory(project) {
+      setScope(project)
+      navigate('memory')
+    },
     library(project) {
       setScope(project)
       navigate('library')
@@ -293,15 +300,17 @@ function App() {
   const title =
     page === 'home'
       ? '工作台'
-      : page === 'service'
-        ? '应用中心'
-        : page === 'library'
-          ? '素材库'
-          : page === 'board'
-            ? (p?.name ?? '项目首页')
-            : page === 'project'
-              ? '项目详情'
-              : utilityPages.find((v) => v[0] === page)?.[1]
+      : page === 'memory'
+        ? '工作记忆'
+        : page === 'service'
+          ? '应用中心'
+          : page === 'library'
+            ? '素材库'
+            : page === 'board'
+              ? (p?.name ?? '项目首页')
+              : page === 'project'
+                ? '项目详情'
+                : utilityPages.find((v) => v[0] === page)?.[1]
   const projectWidget = data.windows.includes('project')
   const adding = () => actions.edit({ tab: 'info' })
   return (
@@ -333,6 +342,13 @@ function App() {
           >
             <Images size={17} />
             素材库
+          </button>
+          <button
+            className={page === 'memory' ? 'active' : ''}
+            onClick={() => actions.memory(null)}
+          >
+            <NotebookTabs size={17} />
+            工作记忆
           </button>
         </nav>
         <div className="group-heading">
@@ -387,7 +403,7 @@ function App() {
             <Database size={14} />
             本机存储
           </span>
-          <small>M3 · 应用与服务</small>
+          <small>M4 · 工作记忆</small>
         </div>
       </aside>
       <main>
@@ -412,6 +428,14 @@ function App() {
         >
           {page === 'service' ? (
             <Center data={data} a={actions} projects={space.projects} />
+          ) : page === 'memory' ? (
+            <MemoryPage
+              a={actions}
+              projects={space.projects}
+              scope={space.projects.some((x) => x.id === scope) ? scope : null}
+              setScope={setScope}
+              active={p?.id}
+            />
           ) : page === 'library' ? (
             <Library
               projects={space.projects}
@@ -449,7 +473,7 @@ function App() {
                   ? '拖入窗口即可关联资源'
                   : page === 'privacy'
                     ? '仅使用独立样例数据'
-                    : '个人工作台 · 0.4.0'}
+                    : '个人工作台 · 0.5.0'}
           </span>
         </footer>
       </main>
