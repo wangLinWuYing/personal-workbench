@@ -7,9 +7,9 @@ use super::{
 use rusqlite::Connection;
 use std::{fs, path::PathBuf};
 
-struct Temp(PathBuf);
+pub(super) struct Temp(pub(super) PathBuf);
 impl Temp {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let path = std::env::temp_dir().join(format!("workbench-test-{}", id()));
         fs::create_dir(&path).unwrap();
         Self(fs::canonicalize(path).unwrap())
@@ -26,7 +26,7 @@ const EDITOR: &str = "/Applications/Example.app";
 const OTHER: &str = "/Applications/Second.app";
 const WEBSITE: &str = "https://example.invalid/task?q=1#item";
 
-fn selected(store: &mut Store) {
+pub(super) fn selected(store: &mut Store) {
     for (kind, path) in [
         (Kind::Folder, ROOT),
         (Kind::App, EDITOR),
@@ -41,7 +41,7 @@ fn selected(store: &mut Store) {
         });
     }
 }
-fn store() -> Store {
+pub(super) fn store() -> Store {
     let mut s = Store::new(Connection::open_in_memory().unwrap()).unwrap();
     selected(&mut s);
     s
@@ -59,7 +59,7 @@ fn web(path: &str) -> Target {
         app: None,
     }
 }
-fn draft() -> Config {
+pub(super) fn draft() -> Config {
     Config {
         name: "开发".into(),
         root: ROOT.into(),
@@ -649,4 +649,28 @@ fn same_location_can_be_a_project_and_a_file_across_saved_plans() {
     cfg.name = "切换编辑器".into();
     s.save(Some(key.clone()), 1, cfg.clone(), false).unwrap();
     assert_eq!(s.get(&key).unwrap().config, cfg);
+}
+
+#[test]
+fn shortcut_can_only_launch_saved_apps_and_preserves_project_memory() {
+    let mut s = store();
+    let key = s.save(None, 0, draft(), false).unwrap();
+    let rev = s.get(&key).unwrap().revision;
+    assert!(s
+        .begin(&key, rev, "quick", Action::Application { index: 2 })
+        .is_err());
+    assert!(s.current_only().unwrap().projects[0]
+        .applications
+        .is_empty());
+    let Start::Work(job) = s
+        .begin(&key, rev, "quick", Action::Application { index: 1 })
+        .unwrap()
+    else {
+        panic!("expected a queued application")
+    };
+    let task = s.next(&job).unwrap().unwrap();
+    assert_eq!(task.target.path, OTHER);
+    assert_eq!(task.target.kind, Kind::App);
+    s.finish(&job, &task, outcome(Status::Opened)).unwrap();
+    assert!(s.get(&key).unwrap().last.is_none());
 }

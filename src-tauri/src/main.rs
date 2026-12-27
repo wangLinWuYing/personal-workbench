@@ -264,6 +264,14 @@ fn main() {
             workspace::save_project,
             workspace::remove_project,
             workspace::select_project,
+            workspace::layout::desk_layout,
+            workspace::library::media_change,
+            workspace::library::media_view,
+            workspace::library::media_item,
+            workspace::library::media_search,
+            workspace::library::media_show,
+            workspace::library::media_file,
+            workspace::library::app_icon,
             workspace::launch_project
         ])
         .setup(|app| {

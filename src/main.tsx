@@ -8,6 +8,7 @@ import {
   Database,
   FolderPlus,
   History,
+  Images,
   LayoutDashboard,
   PanelTop,
   Plus,
@@ -19,7 +20,7 @@ import {
 import { Lab, Sample } from './Labs'
 import { Dot } from './ui'
 import { Editor } from './projects/Editor'
-import { Home, ProjectPage, ProjectMark } from './projects/ProjectPage'
+import { ProjectPage, ProjectMark } from './projects/ProjectPage'
 import { Quick, Widget, ServiceWidget } from './projects/Panels'
 import {
   api,
@@ -36,6 +37,10 @@ import {
 import mark from './mark.svg'
 import './style.css'
 import './projects/project.css'
+import { Dashboard } from './desk/Dashboard'
+import { Library, Preview } from './desk/Assets'
+import { useMediaEvents, change } from './desk/media'
+import './desk/desk.css'
 
 const current = getCurrentWindow()
 const label = current.label
@@ -49,6 +54,9 @@ const utilityPages = [
 function App() {
   const [data, setData] = useState<Snapshot>()
   const [page, setPage] = useState<Page>('home')
+  const [scope, setScope] = useState<string | null>(null)
+  const [preview, setPreview] = useState<string | null>(null)
+  const mediaTick = useMediaEvents(label === 'main', tell)
   const [toast, setToast] = useState('')
   const [editor, setEditor] = useState<EditorRequest | null>(null)
   const [drag, setDrag] = useState(false)
@@ -96,6 +104,11 @@ function App() {
       listeners.push(
         listen<boolean>('workbench-drag', (e) => setDrag(e.payload)),
         listen<Files>('workbench-files', (e) => latestDrop.current(e.payload)),
+        listen<string>('show-media', (e) => {
+          setScope(null)
+          navigate('library')
+          setPreview(e.payload)
+        }),
         listen<string>('show-project', () => navigate('project')),
         listen<string>('launch-error', (e) => tell(e.payload)),
       )
@@ -185,6 +198,21 @@ function App() {
       if (request.project?.busy) return tell('项目正在启动，请稍后再编辑')
       setEditor(request)
     },
+    library(project) {
+      setScope(project)
+      navigate('library')
+    },
+    async board(item) {
+      try {
+        await api.select(item, false)
+        await refresh()
+        setPage('board')
+        setToast('')
+      } catch (e) {
+        tell(String(e))
+        void refresh()
+      }
+    },
     async switchTo(item) {
       try {
         await api.select(item, false)
@@ -225,7 +253,21 @@ function App() {
       dropEditor.current?.(items)
       return
     }
-    if (page === 'project' && p) {
+    if (page === 'library') {
+      const folders = items.filter((x) => x.kind === 'folder')
+      if (!folders.length) return tell('请拖入素材所在的文件夹')
+      void (async () => {
+        for (const folder of folders) {
+          try {
+            await change({ type: 'add', path: folder.path })
+          } catch (e) {
+            tell(String(e))
+          }
+        }
+      })()
+      return
+    }
+    if ((page === 'project' || page === 'board') && p) {
       actions.edit({ project: p, tab: 'resources', picks: items })
       return
     }
@@ -248,9 +290,13 @@ function App() {
   const title =
     page === 'home'
       ? '工作台'
-      : page === 'project'
-        ? '项目详情'
-        : utilityPages.find((v) => v[0] === page)?.[1]
+      : page === 'library'
+        ? '素材库'
+        : page === 'board'
+          ? (p?.name ?? '项目首页')
+          : page === 'project'
+            ? '项目详情'
+            : utilityPages.find((v) => v[0] === page)?.[1]
   const projectWidget = data.windows.includes('project')
   const adding = () => actions.edit({ tab: 'info' })
   return (
@@ -269,6 +315,13 @@ function App() {
             <LayoutDashboard size={17} />
             工作台
           </button>
+          <button
+            className={page === 'library' ? 'active' : ''}
+            onClick={() => actions.library(null)}
+          >
+            <Images size={17} />
+            素材库
+          </button>
         </nav>
         <div className="group-heading">
           <span>项目 · {space.projects.length}</span>
@@ -286,10 +339,12 @@ function App() {
             <button
               key={item.id}
               className={
-                page === 'project' && item.id === p?.id ? 'active' : ''
+                (page === 'project' || page === 'board') && item.id === p?.id
+                  ? 'active'
+                  : ''
               }
               title={item.name + ' · ' + item.details.config.root}
-              onClick={() => actions.switchTo(item)}
+              onClick={() => actions.board(item)}
             >
               <ProjectMark p={item} />
               <span className="truncate">{item.name}</span>
@@ -322,12 +377,14 @@ function App() {
             <Database size={14} />
             本机存储
           </span>
-          <small>M1 · 项目与启动</small>
+          <small>M2 · 布局与素材</small>
         </div>
       </aside>
       <main>
         <header data-tauri-drag-region>
-          <h1>{title}</h1>
+          <h1 className="truncate" title={title}>
+            {title}
+          </h1>
           <div className="buttons">
             <button className="widget-button" onClick={() => show('project')}>
               <PanelTop size={15} />
@@ -339,9 +396,31 @@ function App() {
             </button>
           </div>
         </header>
-        <div className="content" key={page + (page === 'project' ? p?.id : '')}>
-          {page === 'home' || (page === 'project' && !p) ? (
-            <Home p={p} space={space} data={data} a={actions} />
+        <div
+          className="content"
+          key={page + (page === 'project' || page === 'board' ? p?.id : '')}
+        >
+          {page === 'library' ? (
+            <Library
+              projects={space.projects}
+              scope={space.projects.some((x) => x.id === scope) ? scope : null}
+              setScope={setScope}
+              a={actions}
+              show={setPreview}
+              tick={mediaTick}
+            />
+          ) : page === 'home' ||
+            page === 'board' ||
+            (page === 'project' && !p) ? (
+            <Dashboard
+              p={p}
+              projects={space.projects}
+              data={data}
+              a={actions}
+              scoped={page === 'board'}
+              show={setPreview}
+              tick={mediaTick}
+            />
           ) : page === 'project' ? (
             <ProjectPage p={p} a={actions} />
           ) : (
@@ -353,14 +432,26 @@ function App() {
           <span>
             {page === 'home'
               ? '拖入文件夹即可添加项目'
-              : page === 'project'
-                ? '拖入窗口即可关联资源'
-                : page === 'privacy' || page === 'service'
-                  ? '仅使用独立样例数据'
-                  : '个人工作台 · 0.2.0'}
+              : page === 'library'
+                ? '拖入文件夹以添加素材目录'
+                : page === 'board' || page === 'project'
+                  ? '拖入窗口即可关联资源'
+                  : page === 'privacy' || page === 'service'
+                    ? '仅使用独立样例数据'
+                    : '个人工作台 · 0.3.0'}
           </span>
         </footer>
       </main>
+      {preview && (
+        <Preview
+          key={preview}
+          id={preview}
+          close={() => setPreview(null)}
+          projects={space.projects}
+          tick={mediaTick}
+          a={actions}
+        />
+      )}
       {editor && (
         <Editor
           request={editor}
@@ -374,7 +465,11 @@ function App() {
       {drag && !editor && (
         <div className="drop-cover">
           <Upload size={30} />
-          {page === 'project' ? '松开以关联资源' : '松开以添加项目或关联资源'}
+          {page === 'library'
+            ? '松开以收录素材目录'
+            : page === 'board' || page === 'project'
+              ? '松开以关联资源'
+              : '松开以添加项目或关联资源'}
         </div>
       )}
       {notification}

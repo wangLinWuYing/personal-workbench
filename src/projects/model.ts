@@ -62,6 +62,7 @@ export type Summary = {
   failed: number
   unknown: number
   at: number | null
+  applications: string[]
   runTitle: string | null
 }
 export type Project = Summary & {
@@ -79,7 +80,7 @@ export type Action =
   | { type: 'continue' | 'reveal' }
   | { type: 'plan'; id: string }
   | { type: 'temporary'; target: Target }
-  | { type: 'resource'; index: number }
+  | { type: 'resource' | 'application'; index: number }
   | { type: 'cancel'; run: string }
   | { type: 'retry' | 'manual' | 'confirm'; run: string; index: number }
 
@@ -94,7 +95,14 @@ export type Snapshot = {
   workspace: Overview | null
 }
 export type Page =
-  'home' | 'project' | 'windows' | 'service' | 'privacy' | 'logs'
+  | 'board'
+  | 'library'
+  | 'home'
+  | 'project'
+  | 'windows'
+  | 'service'
+  | 'privacy'
+  | 'logs'
 export type EditTab = 'info' | 'plans' | 'resources' | 'method'
 export type EditorRequest = {
   project?: Project
@@ -109,6 +117,8 @@ export type Commands = {
 }
 export type Actions = Commands & {
   navigate: (page: Page) => void
+  library: (project: string | null) => void
+  board: (p: Summary) => Promise<void>
   switchTo: (p: Summary) => Promise<void>
   edit: (request: EditorRequest) => void
   launch: (p: Summary, a?: Action) => Promise<void>

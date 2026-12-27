@@ -267,3 +267,56 @@ char *wb_open(const char *path, const char *handler, int kind, const char *previ
         }
     }
 }
+#import <ImageIO/ImageIO.h>
+
+static char *pngURL(NSBitmapImageRep *rep) {
+    NSData *data = [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+    if (!data.length)
+        return NULL;
+    return strdup(
+        [@"data:image/png;base64," stringByAppendingString:[data base64EncodedStringWithOptions:0]]
+            .UTF8String);
+}
+
+char *wb_thumbnail(const char *path, int edge) {
+    @autoreleasepool {
+        @try {
+            NSURL *url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path]];
+            if (edge == 0) {
+                NSImage *icon = [NSWorkspace.sharedWorkspace iconForFile:url.path];
+                NSRect rect = NSMakeRect(0, 0, 96, 96);
+                CGImageRef image = [icon CGImageForProposedRect:&rect context:nil hints:nil];
+                if (!image)
+                    return NULL;
+                return pngURL([[NSBitmapImageRep alloc] initWithCGImage:image]);
+            }
+            CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL);
+            if (!source)
+                return NULL;
+            NSDictionary *options = @{
+                (__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways : @YES,
+                (__bridge NSString *)kCGImageSourceCreateThumbnailWithTransform : @YES,
+                (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize : @(edge)
+            };
+            CGImageRef image =
+                CGImageSourceCreateThumbnailAtIndex(source, 0, (__bridge CFDictionaryRef)options);
+            CFRelease(source);
+            if (!image)
+                return NULL;
+            NSBitmapImageRep *bitmap = [[NSBitmapImageRep alloc] initWithCGImage:image];
+            CGImageRelease(image);
+            return pngURL(bitmap);
+        } @catch (NSException *exception) {
+            return NULL;
+        }
+    }
+}
+
+void wb_reveal(const char *path) {
+    @autoreleasepool {
+        NSURL *url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:path]];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[ url ]];
+        });
+    }
+}

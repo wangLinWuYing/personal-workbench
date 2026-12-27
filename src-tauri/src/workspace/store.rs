@@ -17,8 +17,8 @@ pub struct Overview {
 }
 
 pub struct Store {
-    db: Connection,
-    projects: Vec<Record>,
+    pub(super) db: Connection,
+    pub(super) projects: Vec<Record>,
     active: Option<String>,
     pub choices: Choices,
     recent: HashMap<String, Instant>,
@@ -81,6 +81,8 @@ impl Store {
         ",
         )
         .map_err(error)?;
+        super::library::init(&db)?;
+        super::layout::init(&db)?;
         let active: Option<String> = db
             .query_row(
                 "SELECT project FROM current_project WHERE singleton=1",
@@ -236,6 +238,7 @@ impl Store {
         let projects = if let Some(key) = &self.active {
             let mut summary = self.get(key)?.summary(false)?;
             summary.plans.clear();
+            summary.applications.clear();
             vec![summary]
         } else {
             vec![]
@@ -299,6 +302,22 @@ impl Store {
             Action::Plan { id } => {
                 let plan = p.config.plan(id)?;
                 Ok((plan.name.clone(), plan.targets.clone(), true))
+            }
+            Action::Application { index } => {
+                let path = p
+                    .applications()
+                    .get(*index)
+                    .ok_or("找不到项目应用")?
+                    .to_string();
+                Ok((
+                    "启动应用".into(),
+                    vec![Target {
+                        kind: Kind::App,
+                        path,
+                        app: None,
+                    }],
+                    false,
+                ))
             }
             Action::Resource { index } => {
                 let resource = p.config.resources.get(*index).ok_or("找不到关联资源")?;

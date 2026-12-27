@@ -1,3 +1,5 @@
+pub mod layout;
+pub mod library;
 mod model;
 mod native;
 mod paths;
@@ -21,6 +23,7 @@ use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 pub struct Workspace {
     state: Mutex<Store>,
+    scanner: library::Scanner,
     // Serialize only native dispatch, never hold the database lock while waiting for an app.
     launcher: Mutex<()>,
     _lock: Option<File>,
@@ -47,6 +50,7 @@ impl Workspace {
         };
         Ok(Self {
             state: Mutex::new(Store::new(db)?),
+            scanner: library::Scanner::default(),
             launcher: Mutex::new(()),
             _lock: lock,
         })

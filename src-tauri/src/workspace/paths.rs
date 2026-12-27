@@ -100,7 +100,7 @@ impl Choices {
             }
         }
     }
-    fn check(&self, text: &str, kind: Kind) -> Answer<()> {
+    pub(super) fn check(&self, text: &str, kind: Kind) -> Answer<()> {
         match self.0.get(text) {
             Some(kinds) if kinds.iter().any(|&actual| allowed_kind(actual, kind)) => Ok(()),
             _ => Err("请通过系统选择器或拖放来添加这个位置".into()),

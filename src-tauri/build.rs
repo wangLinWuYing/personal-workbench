@@ -8,7 +8,12 @@ fn main() {
             .flag("-fblocks")
             .flag("-mmacosx-version-min=11.0")
             .compile("workbench_native");
-        for name in ["AppKit", "ApplicationServices", "UniformTypeIdentifiers"] {
+        for name in [
+            "AppKit",
+            "ApplicationServices",
+            "ImageIO",
+            "UniformTypeIdentifiers",
+        ] {
             println!("cargo:rustc-link-lib=framework={name}");
         }
     }

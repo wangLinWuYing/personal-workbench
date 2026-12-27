@@ -10,7 +10,7 @@ pub fn launch(target: &Target, previous: Option<&str>, force: bool) -> Outcome {
         .and_then(|_| platform::open(target, previous, force))
         .unwrap_or_else(Outcome::failed)
 }
-pub use platform::{choose, trusted};
+pub use platform::{choose, reveal, thumbnail, trusted};
 
 #[cfg(target_os = "macos")]
 mod platform {
@@ -19,6 +19,8 @@ mod platform {
 
     extern "C" {
         fn wb_choose(kind: c_int) -> *mut c_char;
+        fn wb_thumbnail(path: *const c_char, edge: c_int) -> *mut c_char;
+        fn wb_reveal(path: *const c_char);
         fn wb_trusted() -> bool;
         fn wb_free(ptr: *mut c_char);
         fn wb_open(
@@ -46,6 +48,16 @@ mod platform {
         CString::new(s).map_err(|_| "目标中有非法字符".into())
     }
 
+    pub fn thumbnail(path: &str, edge: i32) -> Answer<String> {
+        let path = cstring(path)?;
+        unsafe { take(wb_thumbnail(path.as_ptr(), edge)) }?
+            .ok_or("无法生成预览，请用系统应用打开".into())
+    }
+    pub fn reveal(path: &str) -> Answer<String> {
+        let path = cstring(path)?;
+        unsafe { wb_reveal(path.as_ptr()) };
+        Ok("已在访达中定位".into())
+    }
     pub fn trusted() -> bool {
         // Read-only preflight. No authorization prompt.
         unsafe { wb_trusted() }
@@ -92,6 +104,12 @@ mod platform {
 #[cfg(not(target_os = "macos"))]
 mod platform {
     use super::*;
+    pub fn thumbnail(_: &str, _: i32) -> Answer<String> {
+        Err("暂不支持预览".into())
+    }
+    pub fn reveal(_: &str) -> Answer<String> {
+        Err("暂不支持定位".into())
+    }
     pub fn trusted() -> bool {
         false
     }

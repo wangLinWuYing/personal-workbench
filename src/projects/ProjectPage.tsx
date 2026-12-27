@@ -7,14 +7,10 @@ import {
   ChevronRight,
   CircleAlert,
   CircleDashed,
-  Command,
   Folder,
-  FolderOpen,
-  FolderPlus,
   Layers3,
   Link2,
   LoaderCircle,
-  PanelTop,
   Pencil,
   Pin,
   Play,
@@ -22,11 +18,9 @@ import {
   RefreshCw,
   RotateCcw,
   Settings2,
-  SquareStack,
 } from 'lucide-react'
-import { Card, Icon, Logs, Row } from '../ui'
+import { Card, Icon, Row } from '../ui'
 import {
-  api,
   appName,
   description,
   icons,
@@ -39,10 +33,8 @@ import {
   when,
   type Actions,
   type Item,
-  type Overview,
   type Project,
   type Run,
-  type Snapshot,
   type Status,
   type Target,
 } from './model'
@@ -114,7 +106,7 @@ function ResumeButton({ p, a }: ViewProps) {
   )
 }
 
-function Banner({ p, a, home = false }: ViewProps & { home?: boolean }) {
+export function Banner({ p, a, home = false }: ViewProps & { home?: boolean }) {
   const config = p.details.config
   return (
     <div className="banner project-banner">
@@ -410,7 +402,7 @@ function ModeSelector({ p, a }: ViewProps) {
   )
 }
 
-function Resources({ p, a }: ViewProps) {
+export function Resources({ p, a }: ViewProps) {
   const c = p.details.config
   return (
     <Card
@@ -467,7 +459,7 @@ function Resources({ p, a }: ViewProps) {
   )
 }
 
-function SavedPlans({ p, a }: ViewProps) {
+export function SavedPlans({ p, a }: ViewProps) {
   const c = p.details.config
   return (
     <Card
@@ -532,6 +524,16 @@ export function ProjectPage({ p, a }: ViewProps) {
   return (
     <>
       <Banner p={p} a={a} />
+      <div className="inline">
+        <button className="link" onClick={() => a.board(p)}>
+          项目首页
+          <ChevronRight size={13} />
+        </button>
+        <button className="link" onClick={() => a.library(p.id)}>
+          项目素材
+          <ChevronRight size={13} />
+        </button>
+      </div>
       <ModeSelector p={p} a={a} />
       <div className="columns align-start">
         <div className="stack">
@@ -542,187 +544,6 @@ export function ProjectPage({ p, a }: ViewProps) {
           <Results p={p} a={a} />
         </div>
       </div>
-    </>
-  )
-}
-
-export function Home({
-  space,
-  data,
-  a,
-  p,
-}: {
-  space: Overview<Project>
-  data: Snapshot
-  a: Actions
-  p?: Project
-}) {
-  const [picking, setPicking] = useState(false)
-  async function choose() {
-    try {
-      setPicking(true)
-      const item = await api.choose('folder')
-      if (item) a.edit({ tab: 'info', picks: [item] })
-    } catch (e) {
-      a.tell(String(e))
-    } finally {
-      setPicking(false)
-    }
-  }
-  const sorted = space.projects
-    .slice()
-    .sort((a, b) => (b.at ?? 0) - (a.at ?? 0))
-  const widget = data.windows.includes('project')
-  const entry = (
-    <Card
-      title="快速入口"
-      extra={
-        <button className="link" onClick={() => a.navigate('windows')}>
-          窗口与权限
-          <ChevronRight size={14} />
-        </button>
-      }
-    >
-      <Row
-        icon={Command}
-        title="快捷面板"
-        desc={data.shortcut ? 'Control + Option + K' : '全局快捷键未注册'}
-        extra={
-          <button className="link" onClick={() => a.show('quick')}>
-            打开面板
-            <ArrowUpRight size={14} />
-          </button>
-        }
-      />
-      <Row
-        icon={PanelTop}
-        tone="blue"
-        title="项目浮窗"
-        desc={p ? '跟随当前项目' : '添加项目后可从浮窗继续'}
-        extra={
-          <button className="link" onClick={() => a.show('project')}>
-            {widget ? '显示浮窗' : '打开浮窗'}
-            <ArrowUpRight size={14} />
-          </button>
-        }
-      />
-    </Card>
-  )
-  const logs = (
-    <Card
-      title="最近活动"
-      extra={
-        <button className="link" onClick={() => a.navigate('logs')}>
-          全部记录
-          <ChevronRight size={14} />
-        </button>
-      }
-    >
-      <Logs data={data} compact />
-    </Card>
-  )
-  if (!p)
-    return (
-      <>
-        <div className="banner welcome">
-          <div className="project-title">
-            <div>
-              <h1>从一个文件夹开始</h1>
-              <small>选择或拖入主文件夹，保存这个项目的工作环境。</small>
-            </div>
-          </div>
-          <div className="hero-actions">
-            <button className="primary" disabled={picking} onClick={choose}>
-              <FolderPlus size={16} />
-              选择主文件夹
-            </button>
-            <span>也可以直接拖入窗口</span>
-          </div>
-        </div>
-        <div className="columns">
-          <Card title="设置工作环境">
-            <Row
-              icon={FolderOpen}
-              title="关联分散的资源"
-              desc="文件、目录和网页都能放在同一项目下。"
-              tone="blue"
-              extra={null}
-            />
-            <Row
-              icon={Layers3}
-              title="保存多套启动方案"
-              desc="为开发、设计或调试分别搭配应用和工程。"
-              extra={null}
-            />
-            <Row
-              icon={RotateCcw}
-              title="从上次的进度继续"
-              desc="按项目记住成功打开工程的软件。"
-              tone="mint"
-              extra={null}
-            />
-          </Card>
-          <div className="stack">
-            {entry}
-            <button className="tip" onClick={() => a.edit({ tab: 'info' })}>
-              <SquareStack size={19} />
-              <div className="grow">
-                <b>先配置，再启动</b>
-                <small>可以在创建项目时一并设置方案</small>
-              </div>
-              <ChevronRight size={14} />
-            </button>
-          </div>
-        </div>
-        {logs}
-      </>
-    )
-  return (
-    <>
-      <Banner p={p} a={a} home />
-      <div className="columns align-start">
-        <div className="stack">
-          <Card
-            title="最近项目"
-            extra={
-              <button className="link" onClick={() => a.edit({ tab: 'info' })}>
-                <Plus size={14} />
-                添加项目
-              </button>
-            }
-          >
-            {sorted.slice(0, 5).map((item) => (
-              <div className="recent-project" key={item.id}>
-                <button
-                  className="resource-button"
-                  title={item.details.config.root}
-                  onClick={() => a.switchTo(item)}
-                >
-                  <ProjectMark p={item} />
-                  <div className="grow">
-                    <b className="truncate">{item.name}</b>
-                    <small className="truncate">{description(item)}</small>
-                  </div>
-                </button>
-                <button
-                  className="link"
-                  disabled={item.busy}
-                  onClick={() => a.launch(item)}
-                >
-                  {item.busy ? '启动中' : '继续'}
-                  <ArrowUpRight size={13} />
-                </button>
-              </div>
-            ))}
-          </Card>
-          {entry}
-        </div>
-        <div className="stack">
-          <Results p={p} a={a} />
-          <SavedPlans p={p} a={a} />
-        </div>
-      </div>
-      {logs}
     </>
   )
 }

@@ -1,3 +1,5 @@
+import { invoke } from '@tauri-apps/api/core'
+import { Image, AppWindow } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import {
   ArrowUpRight,
@@ -57,6 +59,27 @@ export function Quick({
       Number(r.id === space.active) - Number(l.id === space.active) ||
       (r.at ?? 0) - (l.at ?? 0),
   )
+  const [media, setMedia] = useState<
+    { id: string; name: string; kind: string }[]
+  >([])
+  useEffect(() => {
+    let live = true
+    setMedia([])
+    if (!query.trim()) return
+    const timer = window.setTimeout(
+      () =>
+        invoke<typeof media>('media_search', { search: query })
+          .then((items) => {
+            if (live) setMedia(items)
+          })
+          .catch(() => {}),
+      160,
+    )
+    return () => {
+      live = false
+      window.clearTimeout(timer)
+    }
+  }, [query])
   const results = [
     ...projects.map((p) => ({
       label: '继续 ' + p.name,
@@ -77,6 +100,23 @@ export function Quick({
       description: '项目详情',
       action: () => run(p),
       icon: FolderGit2,
+    })),
+    ...projects.flatMap((p) =>
+      p.applications.map((name, index) => ({
+        label: name,
+        description: p.name + ' · 启动应用',
+        action: () => run(p, { type: 'application', index }),
+        icon: AppWindow,
+      })),
+    ),
+    ...media.map((m) => ({
+      label: m.name,
+      description: '素材 · ' + m.kind,
+      icon: Image,
+      action: async () => {
+        await invoke('media_show', { id: m.id })
+        await current.close()
+      },
     })),
     {
       label: '打开工作台',
@@ -117,14 +157,14 @@ export function Quick({
         <input
           ref={field}
           autoFocus
-          aria-label="搜索项目或方案"
+          aria-label="搜索项目、方案、应用或素材"
           role="combobox"
           aria-controls="results"
           aria-expanded={true}
           aria-activedescendant={
             results.length ? 'option-' + active : undefined
           }
-          placeholder="搜索项目、方案或应用"
+          placeholder="搜索项目、方案、应用或素材"
           value={query}
           onChange={(e) => {
             setQuery(e.target.value)

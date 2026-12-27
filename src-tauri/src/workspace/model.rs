@@ -278,6 +278,7 @@ pub enum Action {
     Continue {},
     Plan { id: String },
     Resource { index: usize },
+    Application { index: usize },
     Reveal {},
     Temporary { target: Target },
     Retry { run: String, index: usize },
@@ -290,7 +291,10 @@ impl Action {
     pub fn allowed(&self, label: &str) -> bool {
         match label {
             "main" => true,
-            "quick" => matches!(self, Self::Continue {} | Self::Plan { .. }),
+            "quick" => matches!(
+                self,
+                Self::Continue {} | Self::Plan { .. } | Self::Application { .. }
+            ),
             "project" => matches!(self, Self::Continue {}),
             _ => false,
         }
@@ -313,6 +317,7 @@ pub struct Summary {
     pub unknown: usize,
     pub at: Option<u64>,
     pub run_title: Option<String>,
+    pub applications: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub details: Option<Details>,
 }
@@ -332,6 +337,21 @@ pub struct Details {
 }
 
 impl Record {
+    pub fn applications(&self) -> Vec<&str> {
+        let mut seen = std::collections::HashSet::new();
+        self.config
+            .targets()
+            .chain(self.last.iter().map(|l| &l.target))
+            .filter_map(|t| {
+                if t.kind == Kind::App {
+                    Some(t.path.as_str())
+                } else {
+                    t.app.as_deref()
+                }
+            })
+            .filter(|p| seen.insert(*p))
+            .collect()
+    }
     pub fn summary(&self, full: bool) -> Answer<Summary> {
         let (title, targets) = self.resume()?;
         let items = self.run.as_ref().map_or(&[][..], |r| r.items.as_slice());
@@ -340,6 +360,7 @@ impl Record {
             revision: self.revision,
             name: self.config.name.clone(),
             title,
+            applications: self.applications().into_iter().map(leaf).collect(),
             labels: targets.iter().map(Target::label).collect(),
             plans: self
                 .config

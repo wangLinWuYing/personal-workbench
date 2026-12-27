@@ -1,0 +1,230 @@
+use super::*;
+use crate::workspace::tests::{draft, selected, store, Temp};
+use std::fs;
+
+fn register(s: &mut Store, dir: &Path) {
+    let item = paths::pick(dir).unwrap();
+    s.choices.register(&item);
+    s.add_source(&item.path).unwrap();
+}
+fn refresh(s: &mut Store) {
+    let scanner = Scanner::default();
+    for source in s.sources().unwrap() {
+        let result = scanner.walk(&source.path).unwrap();
+        s.apply_scan(&source, result).unwrap();
+    }
+}
+fn view(s: &Store, by: By) -> View {
+    s.view(Query {
+        by,
+        ..Query::default()
+    })
+    .unwrap()
+}
+fn pair(s: &mut Store) -> [String; 2] {
+    let a = s.save(None, 0, draft(), false).unwrap();
+    let mut c = draft();
+    c.root = "/example/other".into();
+    c.name = "设计".into();
+    let b = s.save(None, 0, c, false).unwrap();
+    [a, b]
+}
+
+#[test]
+fn one_file_two_projects_three_views_and_an_independent_copy() {
+    let tmp = Temp::new();
+    let mut s = store();
+    let [a, b] = pair(&mut s);
+    let source = tmp.0.join("共用.png");
+    let size = 2 * 1024 * 1024;
+    fs::File::create(&source).unwrap().set_len(size).unwrap();
+    register(&mut s, &tmp.0);
+    refresh(&mut s);
+    let asset = view(&s, By::Location).items[0].id.clone();
+    for project in [&a, &b] {
+        s.link_assets(std::slice::from_ref(&asset), project, true)
+            .unwrap();
+    }
+    for by in [By::Location, By::Project, By::Kind] {
+        let v = view(&s, by);
+        assert_eq!((v.totals.count, v.totals.bytes), (1, size));
+        assert_eq!(v.groups.len(), if by == By::Project { 2 } else { 1 });
+        for group in v.groups {
+            assert_eq!((group.stats.count, group.stats.bytes), (1, size));
+            assert_eq!(
+                s.view(Query {
+                    by,
+                    group: Some(group.key),
+                    ..Default::default()
+                })
+                .unwrap()
+                .matches,
+                1
+            );
+        }
+    }
+    fs::copy(source, tmp.0.join("副本.PNG")).unwrap();
+    refresh(&mut s);
+    let v = view(&s, By::Kind);
+    assert_eq!((v.totals.count, v.totals.bytes), (2, 2 * size));
+    assert_eq!(v.groups.len(), 1);
+    assert_eq!(v.groups[0].name, "PNG");
+    s.link_assets(std::slice::from_ref(&asset), &a, false)
+        .unwrap();
+    assert_eq!(s.asset(&asset).unwrap().projects, vec![b.clone()]);
+    assert_eq!(view(&s, By::Project).totals.count, 2);
+    assert_eq!(
+        s.view(Query {
+            project: Some(a),
+            ..Default::default()
+        })
+        .unwrap()
+        .totals
+        .count,
+        0
+    );
+    assert_eq!(
+        s.view(Query {
+            project: Some(b.clone()),
+            ..Default::default()
+        })
+        .unwrap()
+        .totals
+        .count,
+        1
+    );
+    s.remove(&b, 1).unwrap();
+    assert!(s.asset(&asset).unwrap().projects.is_empty());
+    assert_eq!(view(&s, By::Project).groups[0].key, "none");
+}
+
+#[test]
+fn disconnect_restart_reconnect_preserves_links_and_never_deletes_files() {
+    let tmp = Temp::new();
+    let database = tmp.0.join("index.sqlite3");
+    let dir = tmp.0.join("Disk A");
+    let hidden = tmp.0.join("offline");
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("素材.txt"), "abc").unwrap();
+    let mut s = Store::new(Connection::open(&database).unwrap()).unwrap();
+    selected(&mut s);
+    let [a, _] = pair(&mut s);
+    register(&mut s, &dir);
+    refresh(&mut s);
+    let item = view(&s, By::Kind).items.remove(0);
+    s.link_assets(std::slice::from_ref(&item.id), &a, true)
+        .unwrap();
+    fs::rename(&dir, &hidden).unwrap();
+    refresh(&mut s);
+    let v = view(&s, By::Location);
+    assert_eq!(v.totals.offline, 1);
+    assert!(checked(&v.items[0]).is_err());
+    drop(s);
+    let mut s = Store::new(Connection::open(database).unwrap()).unwrap();
+    fs::rename(hidden, &dir).unwrap();
+    refresh(&mut s);
+    let item = s.asset(&item.id).unwrap();
+    assert_eq!(item.projects, vec![a]);
+    assert!(checked(&item).is_ok());
+    s.remove_source(&item.source).unwrap();
+    assert!(s.asset(&item.id).is_err());
+    assert_eq!(fs::read_to_string(dir.join("素材.txt")).unwrap(), "abc");
+}
+
+#[cfg(unix)]
+#[test]
+fn overlap_hard_links_and_symlink_escape() {
+    let tmp = Temp::new();
+    let root = tmp.0.join("root");
+    let nested = root.join("inner");
+    fs::create_dir_all(&nested).unwrap();
+    let f = nested.join("logo.png");
+    fs::write(&f, "image").unwrap();
+    fs::hard_link(&f, root.join("again.png")).unwrap();
+    std::os::unix::fs::symlink(&tmp.0, root.join("outside")).unwrap();
+    fs::write(tmp.0.join("hidden.txt"), "outside").unwrap();
+    fs::write(root.join(".env"), "hidden").unwrap();
+    let mut s = store();
+    assert!(s.add_source(root.to_str().unwrap()).is_err());
+    register(&mut s, &root);
+    register(&mut s, &nested);
+    refresh(&mut s);
+    let v = view(&s, By::Location);
+    assert_eq!(v.totals.count, 1);
+    let item = &v.items[0];
+    assert_eq!(item.path, f.to_str().unwrap());
+    s.remove_source(&v.sources[1].id).unwrap();
+    assert_eq!(view(&s, By::Location).items[0].id, item.id);
+    fs::remove_file(&f).unwrap();
+    std::os::unix::fs::symlink(tmp.0.join("hidden.txt"), &f).unwrap();
+    assert!(checked(item).is_err());
+}
+
+#[test]
+fn cancelled_walk_is_not_an_empty_result() {
+    let scanner = Scanner::default();
+    let dir = Temp::new();
+    let guard = scanner.begin().unwrap();
+    assert!(scanner.begin().is_err());
+    scanner.cancel();
+    assert!(scanner.walk(dir.0.to_str().unwrap()).is_err());
+    drop(guard);
+    assert!(!scanner.busy());
+    assert!(scanner.begin().is_ok());
+}
+
+#[test]
+fn pagination_search_and_atomic_link_validation() {
+    let dir = Temp::new();
+    let mut s = store();
+    let [a, _] = pair(&mut s);
+    for i in 0..51 {
+        fs::write(dir.0.join(format!("参考 {i}.Jpg")), "data").unwrap();
+    }
+    register(&mut s, &dir.0);
+    refresh(&mut s);
+    let v = s
+        .view(Query {
+            search: "JPG".into(),
+            offset: 48,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!((v.matches, v.items.len()), (51, 3));
+    let key = &v.items[0].id;
+    assert!(s
+        .link_assets(&[key.clone(), "absent".into()], &a, true)
+        .is_err());
+    assert!(s.asset(key).unwrap().projects.is_empty());
+}
+
+#[test]
+fn svg_is_bounded_and_encoded_as_an_image() {
+    let tmp = Temp::new();
+    let path = tmp.0.join("art.svg");
+    let name = path.to_str().unwrap();
+    fs::write(&path, "<svg/>").unwrap();
+    assert_eq!(
+        svg_image(name).unwrap(),
+        "data:image/svg+xml;base64,PHN2Zy8+"
+    );
+    fs::write(&path, "<!DOCTYPE svg><svg/>").unwrap();
+    assert!(svg_image(name).is_err());
+    fs::write(&path, "<svg/>").unwrap();
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_len(1_048_577)
+        .unwrap();
+    assert!(svg_image(name).is_err());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_generates_png_previews() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/icons/128x128.png");
+    assert!(native::thumbnail(path, 320)
+        .unwrap()
+        .starts_with("data:image/png;base64,iVBOR"));
+}
