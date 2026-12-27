@@ -10,16 +10,16 @@ import {
   PanelTop,
   Play,
   Search,
-  SquareTerminal,
 } from 'lucide-react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
-import { Icon, Row, Dot } from '../ui'
+import { useApps, appAction } from '../center/model'
+import { Floating } from '../center/Widgets'
+import { Icon, Dot } from '../ui'
 import {
   api,
   description,
   progress,
   type Commands,
-  type Snapshot,
   type Summary,
   type Overview,
   type Action,
@@ -80,6 +80,7 @@ export function Quick({
       window.clearTimeout(timer)
     }
   }, [query])
+  const { apps } = useApps()
   const results = [
     ...projects.map((p) => ({
       label: '继续 ' + p.name,
@@ -109,6 +110,21 @@ export function Quick({
         icon: AppWindow,
       })),
     ),
+    ...apps
+      .filter((app) => app.favorite || query.trim())
+      .map((app) => ({
+        label: app.name,
+        description: app.favorite
+          ? '收藏应用'
+          : app.running
+            ? '切换应用'
+            : '启动应用',
+        icon: AppWindow,
+        action: async () => {
+          await appAction(app.id, 'open')
+          await current.close()
+        },
+      })),
     ...media.map((m) => ({
       label: m.name,
       description: '素材 · ' + m.kind,
@@ -248,73 +264,47 @@ export function Widget({
   }
   return (
     <div className="popup widget workspace-widget">
-      {strip}
-      <div className="between" data-tauri-drag-region>
-        <h2>当前项目</h2>
-        <button className="link" onClick={() => open(true)}>
-          {p ? '项目详情' : '打开工作台'}
-          <ArrowUpRight size={14} />
-        </button>
-      </div>
-      <div className="widget-project">
-        <Icon icon={PanelTop} />
-        <div className="grow">
-          <b className="truncate" title={p?.name}>
-            {p?.name || '尚未添加项目'}
-          </b>
-          <small className="truncate" title={p && description(p)}>
-            {p ? '继续时 · ' + description(p) : '请在工作台选择主文件夹'}
-          </small>
-        </div>
-      </div>
-      <div className="widget-state">
-        {p?.runTitle && (
-          <small className="truncate" title={p.runTitle}>
-            最近启动 · {p.runTitle}
-          </small>
-        )}
-        {p && (
+      <Floating title="当前项目" tell={tell}>
+        <div className="between" data-tauri-drag-region>
+          <h2>当前项目</h2>
           <button className="link" onClick={() => open(true)}>
-            <Dot on={!!p.total && p.done === p.total}>{progress(p)}</Dot>
-            {!!p.at && <ChevronRight size={12} />}
+            {p ? '项目详情' : '打开工作台'}
+            <ArrowUpRight size={14} />
           </button>
-        )}
-      </div>
-      <button
-        className="primary"
-        disabled={p?.busy}
-        onClick={() => open(false)}
-      >
-        <Play size={13} fill="currentColor" />
-        {p?.busy ? '正在启动…' : p ? '继续工作' : '打开工作台'}
-      </button>
-    </div>
-  )
-}
-
-export function ServiceWidget({
-  data,
-  show,
-}: {
-  data: Snapshot
-  show: Commands['show']
-}) {
-  const port = data.service.port
-  return (
-    <div className="popup widget">
-      {strip}
-      <h2>后台服务</h2>
-      <Row
-        icon={SquareTerminal}
-        tone="mint"
-        title="本机样例服务"
-        desc={port ? '127.0.0.1:' + port : '仅限本机'}
-        extra={<Dot on={!!port}>{port ? '运行中' : '未启动'}</Dot>}
-      />
-      <button onClick={() => show('main')}>
-        打开工作台
-        <ArrowUpRight size={15} />
-      </button>
+        </div>
+        <div className="widget-project">
+          <Icon icon={PanelTop} />
+          <div className="grow">
+            <b className="truncate" title={p?.name}>
+              {p?.name || '尚未添加项目'}
+            </b>
+            <small className="truncate" title={p && description(p)}>
+              {p ? '继续时 · ' + description(p) : '请在工作台选择主文件夹'}
+            </small>
+          </div>
+        </div>
+        <div className="widget-state">
+          {p?.runTitle && (
+            <small className="truncate" title={p.runTitle}>
+              最近启动 · {p.runTitle}
+            </small>
+          )}
+          {p && (
+            <button className="link" onClick={() => open(true)}>
+              <Dot on={!!p.total && p.done === p.total}>{progress(p)}</Dot>
+              {!!p.at && <ChevronRight size={12} />}
+            </button>
+          )}
+        </div>
+        <button
+          className="primary"
+          disabled={p?.busy}
+          onClick={() => open(false)}
+        >
+          <Play size={13} fill="currentColor" />
+          {p?.busy ? '正在启动…' : p ? '继续工作' : '打开工作台'}
+        </button>
+      </Floating>
     </div>
   )
 }

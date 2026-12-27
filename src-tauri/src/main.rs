@@ -1,7 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod history;
 mod privacy;
-mod service;
+use workspace::center::{self, Center};
 mod workspace;
 use workspace::Workspace;
 
@@ -9,7 +9,7 @@ use history::{Event, History};
 use privacy::{Consent, Preview, Project, Provider};
 use rusqlite::Connection;
 use serde::Serialize;
-use service::{Probe, ServiceView};
+
 use std::sync::Mutex;
 use tauri::{
     menu::{Menu, MenuItem},
@@ -21,7 +21,6 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 type Answer<T> = Result<T, String>;
 struct Core {
     log: Mutex<History>,
-    service: Mutex<Probe>,
     shortcut: bool,
 }
 fn error(e: impl std::fmt::Display) -> String {
@@ -46,7 +45,6 @@ fn can_preview() -> Option<bool> {
 struct Snapshot {
     windows: Vec<String>,
     history: Vec<Event>,
-    service: ServiceView,
     shortcut: bool,
     capture: Option<bool>,
     inspect: bool,
@@ -83,11 +81,9 @@ fn snapshot(window: WebviewWindow, app: AppHandle) -> Answer<Snapshot> {
     } else {
         vec![]
     };
-    let service = state.service.lock().map_err(error)?.view();
     Ok(Snapshot {
         windows: app.webview_windows().into_keys().collect(),
         history,
-        service,
         shortcut: state.shortcut,
         inspect: window.label() == "main" && workspace::can_inspect(),
         workspace: app.state::<Workspace>().snapshot(window.label())?,
@@ -117,16 +113,17 @@ fn present(app: &AppHandle, target: &str) -> Answer<bool> {
         "sample" => ("ClipStack · 样例工程", 610., 408., false),
         "quick" => ("快捷面板", 564., 418., true),
         "project" => ("当前项目", 346., 247., true),
-        "service" => ("后台服务", 328., 222., true),
+        "service" => ("后台服务", 356., 338., true),
         _ => return Err("未知窗口".into()),
     };
     let mut builder = WebviewWindowBuilder::new(app, target, WebviewUrl::App("index.html".into()))
         .title(title)
         .inner_size(width, height)
-        .resizable(false)
+        .resizable(matches!(target, "service" | "project"))
         .maximizable(false)
         .always_on_top(top);
     if matches!(target, "project" | "service") {
+        builder = builder.min_inner_size(width, height);
         if let Some(m) = app.primary_monitor().ok().flatten() {
             let scale = m.scale_factor();
             let pos = m.position().to_logical::<f64>(scale);
@@ -209,23 +206,6 @@ async fn show_target(window: WebviewWindow, app: AppHandle, target: String) -> A
 }
 
 #[tauri::command]
-fn service_action(
-    window: WebviewWindow,
-    app: AppHandle,
-    action: String,
-    generation: u64,
-) -> Answer<String> {
-    permit(window.label(), "control")?;
-    let state = app.state::<Core>();
-    let msg = state
-        .service
-        .lock()
-        .map_err(error)?
-        .act(&action, generation)?;
-    record(&app, "main", msg)?;
-    Ok(msg.into())
-}
-#[tauri::command]
 fn preview_input(
     window: WebviewWindow,
     app: AppHandle,
@@ -257,7 +237,12 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             snapshot,
             show_target,
-            service_action,
+            center::center_read,
+            center::center_app,
+            center::center_change,
+            center::center_capture,
+            center::center_show,
+            center::float_mode,
             preview_input,
             clear_history,
             workspace::choose_location,
@@ -288,7 +273,10 @@ fn main() {
                 std::fs::create_dir_all(&root)?;
                 Some(root)
             };
-            app.manage(Workspace::new(dir.as_deref())?);
+            let ws = Workspace::new(dir.as_deref())?;
+            app.manage(Center::new(&ws)?);
+            app.manage(ws);
+            Center::start(app.handle().clone());
             let db = match dir {
                 Some(root) => Connection::open(root.join("m0.sqlite3"))?,
                 None => Connection::open_in_memory()?,
@@ -303,7 +291,6 @@ fn main() {
                 .is_ok();
             app.manage(Core {
                 log: Mutex::new(History::new(db)?),
-                service: Mutex::new(Probe::default()),
                 shortcut,
             });
             let open = MenuItem::with_id(app, "open", "显示工作台", true, None::<&str>)?;
@@ -343,7 +330,12 @@ fn main() {
                 }
                 _ => (),
             },
-            tauri::WindowEvent::Destroyed => notify(win.app_handle()),
+            tauri::WindowEvent::Destroyed => {
+                if let Some(state) = win.try_state::<Center>() {
+                    state.forget_size(win.label());
+                }
+                notify(win.app_handle());
+            }
             _ => {}
         })
         .build(tauri::generate_context!())

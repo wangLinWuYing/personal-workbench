@@ -1,3 +1,4 @@
+pub mod center;
 pub mod layout;
 pub mod library;
 mod model;

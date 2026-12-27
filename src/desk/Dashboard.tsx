@@ -17,9 +17,10 @@ import {
   RefreshCw,
   Settings2,
   Sparkles,
-  SquareTerminal,
 } from 'lucide-react'
-import { Card, Dot, Icon, Row } from '../ui'
+import { useApps } from '../center/model'
+import { Favorite, MiniServices } from '../center/Widgets'
+import { Card, Icon } from '../ui'
 import {
   Banner,
   ProjectMark,
@@ -34,7 +35,6 @@ import {
   when,
   type Actions,
   type Project,
-  type Snapshot,
 } from '../projects/model'
 import { Gallery, Modal } from './Assets'
 import { useImage, useMedia, size } from './media'
@@ -313,12 +313,11 @@ type Props = {
   p?: Project
   projects: Project[]
   a: Actions
-  data: Snapshot
   scoped: boolean
   show: (id: string) => void
   tick: number
 }
-export function Dashboard({ p, projects, a, data, scoped, show, tick }: Props) {
+export function Dashboard({ p, projects, a, scoped, show, tick }: Props) {
   const project = scoped && p ? p.id : null
   const [layout, setLayout] = useState<Layout>()
   const [edit, customize] = useState(false)
@@ -358,7 +357,9 @@ export function Dashboard({ p, projects, a, data, scoped, show, tick }: Props) {
   }
   const sorted = projects.slice().sort((l, r) => (r.at ?? 0) - (l.at ?? 0))
   const scopedProjects = project && p ? [p] : sorted
-  const used = new Set<string>()
+  const installed = useApps()
+  const favorites = project ? [] : installed.apps.filter((x) => x.favorite)
+  const used = new Set<string>(favorites.map((x) => x.name))
   const apps = scopedProjects
     .flatMap((item) =>
       item.applications.map((name, index) => ({ name, index, item })),
@@ -419,19 +420,24 @@ export function Dashboard({ p, projects, a, data, scoped, show, tick }: Props) {
           <Card
             title={project ? '项目应用' : title}
             extra={
-              p && (
-                <button
-                  className="link"
-                  onClick={() => a.edit({ project: p, tab: 'resources' })}
-                >
-                  管理应用
-                  <ChevronRight size={13} />
-                </button>
-              )
+              <button
+                className="link"
+                onClick={() =>
+                  project && p
+                    ? a.edit({ project: p, tab: 'resources' })
+                    : a.navigate('service')
+                }
+              >
+                {project ? '管理应用' : '应用中心'}
+                <ChevronRight size={13} />
+              </button>
             }
           >
-            {apps.length ? (
+            {apps.length || favorites.length ? (
               <div className="launch-strip">
+                {favorites.map((app) => (
+                  <Favorite key={app.id} app={app} a={a} />
+                ))}
                 {apps.map(({ name, item, index }) => (
                   <Application key={name} a={a} p={item} index={index} />
                 ))}
@@ -447,7 +453,7 @@ export function Dashboard({ p, projects, a, data, scoped, show, tick }: Props) {
             ) : (
               <div className="empty-note">
                 <AppWindow size={17} />
-                项目中关联的应用会自动出现在这里
+                在应用中心收藏软件，或为项目关联应用
               </div>
             )}
           </Card>
@@ -517,37 +523,7 @@ export function Dashboard({ p, projects, a, data, scoped, show, tick }: Props) {
           </Card>
         )
       case 'services':
-        return (
-          <Card
-            title={title}
-            extra={
-              <button className="link" onClick={() => a.navigate('service')}>
-                管理样例
-                <ChevronRight size={13} />
-              </button>
-            }
-          >
-            <Row
-              icon={SquareTerminal}
-              tone="mint"
-              title="本机样例服务"
-              desc={
-                data.service.port
-                  ? '127.0.0.1:' + data.service.port
-                  : '仅在本机运行'
-              }
-              extra={
-                <Dot on={!!data.service.port}>
-                  {data.service.port ? '运行中' : '未启动'}
-                </Dot>
-              }
-            />
-            <button className="link" onClick={() => a.show('service')}>
-              打开服务浮窗
-              <ArrowUpRight size={13} />
-            </button>
-          </Card>
-        )
+        return <MiniServices a={a} />
       default:
         if (!p)
           return (

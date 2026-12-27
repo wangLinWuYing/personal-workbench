@@ -12,11 +12,8 @@ import {
   LockKeyhole,
   PanelTop,
   Play,
-  Power,
   RefreshCw,
   ShieldCheck,
-  SquareTerminal,
-  Unplug,
 } from 'lucide-react'
 import { Card, Dot, Info, Logs, Row } from './ui'
 import type { Commands, Page, Snapshot } from './projects/model'
@@ -197,44 +194,11 @@ export function Lab({
 }) {
   const { tell, refresh, show } = commands
   const [confirm, setConfirm] = useState(false)
-  async function service(action: string) {
-    try {
-      tell(
-        await invoke<string>('service_action', {
-          action,
-          generation: data?.service.generation,
-        }),
-      )
-    } catch (e) {
-      tell(String(e))
-      void refresh()
-    }
-  }
-  const { port, granted } = data.service
   const sample = data.windows.includes('sample')
   const launch = (
     <button className="primary" onClick={() => show('sample')}>
       <Play fill="currentColor" size={13} />
       {sample ? '切回项目' : '继续工作'}
-    </button>
-  )
-  const serviceControls = port ? (
-    <div className="buttons">
-      {granted ? (
-        <>
-          <button onClick={() => service('revoke')}>撤销授权</button>
-          <button className="danger" onClick={() => service('stop')}>
-            停止服务
-          </button>
-        </>
-      ) : (
-        <button onClick={() => service('grant')}>授权接管</button>
-      )}
-    </div>
-  ) : (
-    <button onClick={() => service('start')}>
-      <Power size={14} />
-      启动样例
     </button>
   )
   const floating = (target: 'project' | 'service') => (
@@ -310,54 +274,10 @@ export function Lab({
                   ? '屏幕录制已授权'
                   : '屏幕录制未授权'
             }
-            desc="此版本只查询权限，不采集画面。未授权时仍可使用其他功能。"
+            desc="在应用中心按需预览可见窗口。未授权时仍可启动应用。"
             extra={<LockKeyhole size={15} />}
           />
         </Card>
-      </>
-    )
-  if (page === 'service')
-    detail = (
-      <>
-        <Card title="本机样例服务" extra={floating('service')}>
-          <Row
-            icon={SquareTerminal}
-            tone="mint"
-            title={port ? '127.0.0.1:' + port : '服务未运行'}
-            desc={
-              port
-                ? '实例 ' +
-                  data.service.generation +
-                  ' · ' +
-                  (granted ? '已授权本次运行' : '只读')
-                : '启动时分配本机随机端口'
-            }
-            extra={serviceControls}
-          />
-        </Card>
-        <Card title="接管流程">
-          <Row
-            icon={Power}
-            title="启动样例"
-            desc="工作台创建自己的临时服务，默认只读。"
-            extra={<Dot on={!!port}>{port ? '运行中' : '未启动'}</Dot>}
-          />
-          <Row
-            icon={ShieldCheck}
-            title="授权接管"
-            desc="仅授权当前实例。停止后授权自动失效。"
-            extra={<Dot on={granted}>{granted ? '已授权' : '未授权'}</Dot>}
-          />
-          <Row
-            icon={Unplug}
-            title="撤销授权"
-            desc="撤销后原服务保持运行，停止按钮消失。"
-            extra={null}
-          />
-        </Card>
-        <Info>
-          只操作本应用创建的测试服务，不扫描其他进程。彻底退出工作台时测试服务自动释放。
-        </Info>
       </>
     )
   if (page === 'privacy') detail = <Privacy />

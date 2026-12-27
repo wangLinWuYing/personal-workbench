@@ -21,7 +21,7 @@ import { Lab, Sample } from './Labs'
 import { Dot } from './ui'
 import { Editor } from './projects/Editor'
 import { ProjectPage, ProjectMark } from './projects/ProjectPage'
-import { Quick, Widget, ServiceWidget } from './projects/Panels'
+import { Quick, Widget } from './projects/Panels'
 import {
   api,
   type Actions,
@@ -41,13 +41,15 @@ import { Dashboard } from './desk/Dashboard'
 import { Library, Preview } from './desk/Assets'
 import { useMediaEvents, change } from './desk/media'
 import './desk/desk.css'
+import { Center } from './center/Center'
+import { ServiceWidget, AlertCount } from './center/Widgets'
+import './center/center.css'
 
 const current = getCurrentWindow()
 const label = current.label
 const utilityPages = [
   ['windows', '窗口与权限', AppWindow],
   ['logs', '活动记录', History],
-  ['service', '后台服务', SquareTerminal],
   ['privacy', 'AI 资料预览', Sparkles],
 ] as const
 
@@ -109,6 +111,7 @@ function App() {
           navigate('library')
           setPreview(e.payload)
         }),
+        listen('show-center', () => navigate('service')),
         listen<string>('show-project', () => navigate('project')),
         listen<string>('launch-error', (e) => tell(e.payload)),
       )
@@ -167,7 +170,7 @@ function App() {
   if (label === 'service')
     return (
       <>
-        <ServiceWidget data={data} show={show} />
+        <ServiceWidget tell={tell} />
         {notification}
       </>
     )
@@ -290,13 +293,15 @@ function App() {
   const title =
     page === 'home'
       ? '工作台'
-      : page === 'library'
-        ? '素材库'
-        : page === 'board'
-          ? (p?.name ?? '项目首页')
-          : page === 'project'
-            ? '项目详情'
-            : utilityPages.find((v) => v[0] === page)?.[1]
+      : page === 'service'
+        ? '应用中心'
+        : page === 'library'
+          ? '素材库'
+          : page === 'board'
+            ? (p?.name ?? '项目首页')
+            : page === 'project'
+              ? '项目详情'
+              : utilityPages.find((v) => v[0] === page)?.[1]
   const projectWidget = data.windows.includes('project')
   const adding = () => actions.edit({ tab: 'info' })
   return (
@@ -314,6 +319,13 @@ function App() {
           >
             <LayoutDashboard size={17} />
             工作台
+          </button>
+          <button
+            className={page === 'service' ? 'active' : ''}
+            onClick={() => navigate('service')}
+          >
+            <SquareTerminal size={17} />
+            应用中心 <AlertCount />
           </button>
           <button
             className={page === 'library' ? 'active' : ''}
@@ -366,9 +378,7 @@ function App() {
             >
               <I size={16} />
               {name}
-              {(id === 'privacy' || id === 'service') && (
-                <span className="badge">样例</span>
-              )}
+              {id === 'privacy' && <span className="badge">样例</span>}
             </button>
           ))}
         </nav>
@@ -377,7 +387,7 @@ function App() {
             <Database size={14} />
             本机存储
           </span>
-          <small>M2 · 布局与素材</small>
+          <small>M3 · 应用与服务</small>
         </div>
       </aside>
       <main>
@@ -400,7 +410,9 @@ function App() {
           className="content"
           key={page + (page === 'project' || page === 'board' ? p?.id : '')}
         >
-          {page === 'library' ? (
+          {page === 'service' ? (
+            <Center data={data} a={actions} projects={space.projects} />
+          ) : page === 'library' ? (
             <Library
               projects={space.projects}
               scope={space.projects.some((x) => x.id === scope) ? scope : null}
@@ -415,7 +427,6 @@ function App() {
             <Dashboard
               p={p}
               projects={space.projects}
-              data={data}
               a={actions}
               scoped={page === 'board'}
               show={setPreview}
@@ -436,9 +447,9 @@ function App() {
                 ? '拖入文件夹以添加素材目录'
                 : page === 'board' || page === 'project'
                   ? '拖入窗口即可关联资源'
-                  : page === 'privacy' || page === 'service'
+                  : page === 'privacy'
                     ? '仅使用独立样例数据'
-                    : '个人工作台 · 0.3.0'}
+                    : '个人工作台 · 0.4.0'}
           </span>
         </footer>
       </main>

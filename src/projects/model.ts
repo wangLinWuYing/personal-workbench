@@ -91,7 +91,6 @@ export type Snapshot = {
   inspect: boolean
   windows: string[]
   history: { source: string; message: string; at: number }[]
-  service: { generation: number; port: number | null; granted: boolean }
   workspace: Overview | null
 }
 export type Page =
