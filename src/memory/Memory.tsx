@@ -21,6 +21,7 @@ import {
   projectName,
   sources,
   useTimeline,
+  useMemoryCard,
   type Entry,
   type Checkpoint,
 } from './model'
@@ -79,16 +80,13 @@ function useRecord({ projects, a }: Props) {
 
 export function MemoryCard({ a, projects, scope }: Props) {
   const [tasks, choose] = useState(false)
-  const { view, error } = useTimeline({
-    project: scope,
-    limit: 3,
-    todoDone: tasks ? false : undefined,
-  })
+  const { view, error } = useMemoryCard(scope, tasks)
+  const next = !tasks && scope && view?.pending ? view.items[0] : null
   const { open, checkbox, dialog } = useRecord({ projects, a, scope })
   return (
     <Card
       title={
-        tasks ? '未完成待办' + (view ? ' · ' + view.total : '') : '工作记忆'
+        tasks ? '未完成待办' + (view ? ' · ' + view.pending : '') : '工作记忆'
       }
       extra={
         <div className="memo-line memory-switch">
@@ -111,11 +109,11 @@ export function MemoryCard({ a, projects, scope }: Props) {
         {view?.items.length ? (
           view.items.map((x) => (
             <div key={x.id} className="memory-entry">
-              {tasks && checkbox(x)}
+              {(tasks || next === x) && checkbox(x)}
               <button className="grow" onClick={() => open(x)}>
                 <span className="grow">
                   <b className="truncate" title={x.detail}>
-                    {tasks ? (
+                    {tasks || next === x ? (
                       x.detail
                     ) : (
                       <>
@@ -125,11 +123,13 @@ export function MemoryCard({ a, projects, scope }: Props) {
                     )}
                   </b>
                   <small className="truncate">
-                    {tasks
-                      ? scope
-                        ? '待办'
-                        : projectName(x, projects)
-                      : sources[x.source] + ' · ' + x.detail}
+                    {next === x
+                      ? '接着做 · 最近一条未完成待办'
+                      : tasks
+                        ? scope
+                          ? '待办'
+                          : projectName(x, projects)
+                        : sources[x.source] + ' · ' + x.detail}
                   </small>
                 </span>
                 <small>{when(x.observed)}</small>

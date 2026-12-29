@@ -457,3 +457,91 @@ fn pending_tasks_survive_restart_and_are_filtered_before_pagination() {
         .iter()
         .any(|x| x.archived.is_some()));
 }
+#[test]
+fn dashboard_card_surfaces_one_pending_task_only_for_its_project() {
+    let mut s = store();
+    let a = s.save(None, 0, draft(), false).unwrap();
+    let b = s
+        .save(
+            None,
+            0,
+            Config {
+                root: "/example/other".into(),
+                ..draft()
+            },
+            false,
+        )
+        .unwrap();
+    s.edit_memory(note(&a)).unwrap();
+    s.edit_memory(note(&b)).unwrap();
+    s.db.execute("UPDATE memory_entries SET observed=1", [])
+        .unwrap();
+    for _ in 0..6 {
+        action(&s.db, &a, "main", "待办", "操作记录").unwrap();
+    }
+    let global = s.card(None, false).unwrap();
+    assert_eq!(global.pending, 2);
+    assert!(global.items.iter().all(|x| x.kind == "action"));
+    let first = s.card(Some(&a), false).unwrap();
+    assert_eq!((first.pending, first.items.len()), (1, 3));
+    let item = &first.items[0];
+    assert_eq!(item.kind, "note");
+    assert_eq!(item.project.as_ref(), Some(&a));
+    assert_eq!(s.card(Some(&a), true).unwrap().items[0].id, item.id);
+    assert_eq!(s.card(Some(&b), false).unwrap().items.len(), 1);
+    s.edit_memory(Edit::Toggle {
+        id: item.id.clone(),
+        revision: item.revision,
+    })
+    .unwrap();
+    assert_eq!(s.card(Some(&a), false).unwrap().items[0].kind, "action");
+    s.remove(&b, 1).unwrap();
+    assert!(s.card(Some(&b), false).is_err());
+    assert_eq!(s.card(None, true).unwrap().pending, 0);
+}
+
+#[test]
+fn dashboard_large_timeline() {
+    let mut s = store();
+    let a = s.save(None, 0, draft(), false).unwrap();
+    let b = s
+        .save(
+            None,
+            0,
+            Config {
+                root: "/example/other".into(),
+                ..draft()
+            },
+            false,
+        )
+        .unwrap();
+    s.edit_memory(note(&b)).unwrap();
+    s.db.execute(
+        "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<100000)
+        INSERT INTO memory_entries(id,project,kind,source,title,detail,observed)
+        SELECT 'log-'||i,?1,'file','live','修改','mock',?2-i FROM n",
+        params![a, now()],
+    )
+    .unwrap();
+    for scope in [None, Some(b)] {
+        let start = std::time::Instant::now();
+        let timeline = s
+            .timeline(Query {
+                project: scope.clone(),
+                limit: Some(3),
+                ..all()
+            })
+            .unwrap();
+        let full = start.elapsed();
+        let start = std::time::Instant::now();
+        let card = s.card(scope.as_deref(), false).unwrap();
+        eprintln!(
+            "memory 100k scoped={} full={full:?} card={:?}",
+            scope.is_some(),
+            start.elapsed()
+        );
+        assert_eq!(card.pending, timeline.pending);
+        assert_eq!(card.items.len(), timeline.items.len());
+        assert_eq!(card.items[0].id, timeline.items[0].id);
+    }
+}

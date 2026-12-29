@@ -356,7 +356,7 @@ export function Dashboard({ p, projects, a, scoped, show, tick }: Props) {
   const [error, warn] = useState('')
   const [pending, busy] = useState(false)
   const { view, error: mediaError } = useMedia(
-    { project, limit: 6 },
+    { project, recent: true },
     tick,
     !!layout?.tiles.some((t) => t.kind === 'assets'),
   )

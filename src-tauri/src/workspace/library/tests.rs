@@ -9,7 +9,7 @@ fn register(s: &mut Store, dir: &Path) {
 }
 fn refresh(s: &mut Store) {
     let scanner = Scanner::default();
-    for source in s.sources().unwrap() {
+    for source in s.sources(false).unwrap() {
         let result = scanner.walk(&source.path).unwrap();
         s.apply_scan(&source, result).unwrap();
     }
@@ -285,4 +285,103 @@ fn panel_matches_multiple_words_without_exposing_paths_or_links() {
     let json = serde_json::to_value(&hits[0]).unwrap();
     assert_eq!(json.as_object().unwrap().len(), 3);
     assert!(json.get("path").is_none() && json.get("projects").is_none());
+}
+#[test]
+fn recent_card_matches_full_view_across_roots_and_projects() {
+    let mut s = store();
+    let [one, two] = pair(&mut s);
+    let tmp = Temp::new();
+    let nested = tmp.0.join("nested");
+    fs::create_dir(&nested).unwrap();
+    for n in 0..13 {
+        fs::write(nested.join(format!("item-{n}.txt")), vec![5; n]).unwrap();
+    }
+    fs::hard_link(nested.join("item-2.txt"), tmp.0.join("alias.txt")).unwrap();
+    register(&mut s, &tmp.0);
+    register(&mut s, &nested);
+    refresh(&mut s);
+    let ids: Vec<_> = view(&s, By::Location)
+        .items
+        .into_iter()
+        .map(|a| a.id)
+        .collect();
+    s.link_assets(&ids[..10], &one, true).unwrap();
+    s.link_assets(&ids[6..], &two, true).unwrap();
+    let compare = |s: &Store| {
+        for scope in [None, Some(one.clone()), Some(two.clone())] {
+            let full = s
+                .view(Query {
+                    project: scope.clone(),
+                    limit: Some(6),
+                    ..Default::default()
+                })
+                .unwrap();
+            let card = s
+                .view(Query {
+                    project: scope,
+                    recent: true,
+                    ..Default::default()
+                })
+                .unwrap();
+            assert_eq!(
+                serde_json::to_value(&full.items).unwrap(),
+                serde_json::to_value(&card.items).unwrap()
+            );
+            assert_eq!(
+                serde_json::to_value(&full.totals).unwrap(),
+                serde_json::to_value(&card.totals).unwrap()
+            );
+        }
+    };
+    compare(&s);
+    s.db.execute(
+        "UPDATE media_roots SET problem='offline' WHERE path=?1",
+        [nested.to_str().unwrap()],
+    )
+    .unwrap();
+    compare(&s);
+    s.remove_source(&s.sources(false).unwrap()[0].id).unwrap();
+    compare(&s);
+}
+
+#[test]
+fn dashboard_large_library() {
+    let mut s = store();
+    let [project, _] = pair(&mut s);
+    s.db.execute_batch(
+        "
+        INSERT INTO media_roots(id,path) VALUES('source','/synthetic');
+        WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20000)
+        INSERT INTO media(id) SELECT printf('asset-%05d',i) FROM n;
+        INSERT INTO media_paths(source,path,identity,asset,bytes,modified)
+        SELECT 'source','/synthetic/'||id||'.jpg',id,id,50,rowid%300 FROM media;
+    ",
+    )
+    .unwrap();
+    s.db.execute(
+        "INSERT INTO media_links(asset,project) SELECT id,?1 FROM media WHERE rowid%2000=0",
+        [&project],
+    )
+    .unwrap();
+    for scoped in [false, true] {
+        for recent in [false, true] {
+            let start = std::time::Instant::now();
+            let view = s
+                .view(Query {
+                    project: scoped.then(|| project.clone()),
+                    limit: Some(6),
+                    recent,
+                    ..Default::default()
+                })
+                .unwrap();
+            eprintln!(
+                "media 20k scoped={scoped} recent={recent} {:?}",
+                start.elapsed()
+            );
+            assert_eq!(view.items.len(), 6);
+            assert_eq!(view.totals.count, if scoped { 10 } else { 20000 });
+            assert_eq!(view.totals.bytes, view.totals.count as u64 * 50);
+            assert_eq!(view.items[0].modified, if scoped { 200 } else { 299 });
+        }
+    }
 }

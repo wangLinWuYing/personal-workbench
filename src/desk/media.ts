@@ -32,6 +32,7 @@ export type View = {
 }
 export type By = 'location' | 'project' | 'kind'
 type Query = {
+  recent?: boolean
   project: string | null
   by?: By
   search?: string

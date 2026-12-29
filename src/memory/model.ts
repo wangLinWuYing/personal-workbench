@@ -72,22 +72,33 @@ export function projectName(row: Entry, projects: Project[]) {
     : (projects.find((x) => x.id === row.project)?.name ?? '原项目')
 }
 
-export function useTimeline(query: Query): { view?: View; error?: string } {
-  const key = JSON.stringify(query)
+export function useTimeline(query: Query) {
+  return useMemory<View>('memory_view', { query })
+}
+export function useMemoryCard(project: string | null, tasks: boolean) {
+  return useMemory<Pick<View, 'items' | 'pending'>>('memory_card', {
+    project,
+    tasks,
+  })
+}
+function useMemory<T>(
+  command: string,
+  args: object,
+): { view?: T; error?: string } {
+  const key = JSON.stringify(args)
   const [result, setResult] = useState<{
     key: string
-    view?: View
+    view?: T
     error?: string
   }>()
   useEffect(() => {
     let version = 0
     let alive = true
     async function refresh() {
+      if (!alive || document.hidden) return
       const ticket = ++version
       try {
-        const view = await invoke<View>('memory_view', {
-          query: JSON.parse(key),
-        })
+        const view = await invoke<T>(command, JSON.parse(key))
         if (alive && ticket === version) setResult({ key, view })
       } catch (e) {
         if (alive && ticket === version) setResult({ key, error: String(e) })
@@ -116,6 +127,6 @@ export function useTimeline(query: Query): { view?: View; error?: string } {
       document.removeEventListener('visibilitychange', changed)
       for (const l of listeners) void l.then((stop) => stop()).catch(() => {})
     }
-  }, [key])
+  }, [command, key])
   return result?.key === key ? result : {}
 }

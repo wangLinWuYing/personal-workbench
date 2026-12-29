@@ -24,7 +24,9 @@ pub(super) fn init(db: &Connection) -> Answer<()> {
             observed INTEGER NOT NULL, occurred INTEGER, since INTEGER,
             revision INTEGER NOT NULL DEFAULT 1, edited INTEGER, done INTEGER NOT NULL DEFAULT 0
         );
-        CREATE INDEX IF NOT EXISTS memory_time ON memory_entries(observed DESC);
+        -- Reverse scans of an ascending index also yield rowid DESC on ties.
+        DROP INDEX IF EXISTS memory_time;
+        CREATE INDEX IF NOT EXISTS memory_chronological ON memory_entries(observed);
         CREATE INDEX IF NOT EXISTS memory_project ON memory_entries(project,observed DESC);
         CREATE INDEX IF NOT EXISTS memory_todos ON memory_entries(done,project,observed DESC)
             WHERE kind='note' AND title='待办' AND project IS NOT NULL;
@@ -247,7 +249,83 @@ fn validate(title: &str, detail: &str, note: bool) -> Answer<()> {
     }
     Ok(())
 }
+const COLUMNS: &str =
+    "id,project,archived,kind,source,title,detail,observed,occurred,since,revision,edited,done";
+const TODO: &str = "kind='note' AND title='待办' AND project IS NOT NULL";
+fn read_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
+    Ok(Row {
+        id: r.get(0)?,
+        project: r.get(1)?,
+        archived: r.get(2)?,
+        kind: r.get(3)?,
+        source: r.get(4)?,
+        title: r.get(5)?,
+        detail: r.get(6)?,
+        observed: r.get(7)?,
+        occurred: r.get(8)?,
+        since: r.get(9)?,
+        revision: r.get(10)?,
+        edited: r.get(11)?,
+        done: r.get(12)?,
+    })
+}
+
+#[derive(Serialize)]
+pub struct Card {
+    pending: u64,
+    items: Vec<Row>,
+}
+
 impl Store {
+    // Home cards need neither the entire timeline count nor watcher details.
+    // Prefer a direct project predicate so SQLite can seek memory_project.
+    fn card(&self, project: Option<&str>, tasks: bool) -> Answer<Card> {
+        if let Some(id) = project {
+            self.get(id)?;
+        }
+        let scope = if project.is_some() {
+            "project=?1"
+        } else {
+            "?1 IS NULL"
+        };
+        let todo = format!("{scope} AND {TODO} AND done=0");
+        let pending: u64 = self
+            .db
+            .query_row(
+                &format!("SELECT count(*) FROM memory_entries WHERE {todo}"),
+                [project],
+                |r| r.get(0),
+            )
+            .map_err(error)?;
+        let rows = |filter: &str, limit: usize| -> Answer<Vec<Row>> {
+            let sql = format!(
+                "SELECT {COLUMNS} FROM memory_entries WHERE {filter}
+                ORDER BY observed DESC,rowid DESC LIMIT {limit}"
+            );
+            let mut stmt = self.db.prepare(&sql).map_err(error)?;
+            let result = stmt.query_map([project], read_row).map_err(error)?;
+            result.collect::<Result<Vec<_>, _>>().map_err(error)
+        };
+        let items = if tasks {
+            rows(&todo, 3)?
+        } else {
+            let cutoff = now().saturating_sub(KEEP);
+            let mut latest = rows(
+                &format!("{scope} AND (observed>={cutoff} OR kind='note')"),
+                3,
+            )?;
+            if project.is_some() && pending > 0 {
+                if let Some(next) = rows(&todo, 1)?.pop() {
+                    latest.retain(|r| r.id != next.id);
+                    latest.insert(0, next);
+                    latest.truncate(3);
+                }
+            }
+            latest
+        };
+        Ok(Card { pending, items })
+    }
+
     fn timeline(&self, q: Query) -> Answer<View> {
         if let Some(p) = q.project.as_deref() {
             self.get(p)?;
@@ -255,7 +333,6 @@ impl Store {
         let cutoff = now().saturating_sub(KEEP);
         // The badge is scoped to live projects and independent of pagination,
         // free text and dates. Archived notes remain in the full timeline.
-        const TODO: &str = "kind='note' AND title='待办' AND project IS NOT NULL";
         let pending = self.db.query_row(
             &format!("SELECT count(*) FROM memory_entries WHERE {TODO} AND done=0 AND (?1 IS NULL OR project=?1)"),
             [&q.project], |r| r.get(0)
@@ -277,8 +354,9 @@ impl Store {
             .query_row(&format!("SELECT count(*) {filter}"), args, |r| r.get(0))
             .map_err(error)?;
         let sql = format!(
-            "SELECT id,project,archived,kind,source,title,detail,observed,occurred,since,revision,edited,done
-            {filter} ORDER BY observed DESC,rowid DESC LIMIT ?8 OFFSET ?9");
+            "SELECT {COLUMNS}
+            {filter} ORDER BY observed DESC,rowid DESC LIMIT ?8 OFFSET ?9"
+        );
         let mut stmt = self.db.prepare(&sql).map_err(error)?;
         let limit = q.limit.unwrap_or(40).clamp(1, 100);
         let items = stmt
@@ -294,23 +372,7 @@ impl Store {
                     limit,
                     q.offset.unwrap_or(0)
                 ],
-                |r| {
-                    Ok(Row {
-                        id: r.get(0)?,
-                        project: r.get(1)?,
-                        archived: r.get(2)?,
-                        kind: r.get(3)?,
-                        source: r.get(4)?,
-                        title: r.get(5)?,
-                        detail: r.get(6)?,
-                        observed: r.get(7)?,
-                        occurred: r.get(8)?,
-                        since: r.get(9)?,
-                        revision: r.get(10)?,
-                        edited: r.get(11)?,
-                        done: r.get(12)?,
-                    })
-                },
+                read_row,
             )
             .map_err(error)?
             .collect::<Result<Vec<_>, _>>()
@@ -418,6 +480,22 @@ impl Store {
 }
 pub(super) fn changed(app: &AppHandle) {
     let _ = app.emit_to("main", "memory-changed", ());
+}
+#[tauri::command]
+pub async fn memory_card(
+    window: WebviewWindow,
+    app: AppHandle,
+    project: Option<String>,
+    tasks: bool,
+) -> Answer<Card> {
+    permit(window.label(), "memory")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Workspace>()
+            .store()?
+            .card(project.as_deref(), tasks)
+    })
+    .await
+    .map_err(error)?
 }
 #[tauri::command]
 pub async fn memory_view(window: WebviewWindow, app: AppHandle, query: Query) -> Answer<View> {

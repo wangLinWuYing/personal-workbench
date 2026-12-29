@@ -99,6 +99,7 @@ pub enum By {
 #[derive(Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct Query {
+    recent: bool,
     project: Option<String>,
     by: By,
     group: Option<String>,
@@ -108,10 +109,18 @@ pub struct Query {
 }
 
 impl Store {
-    fn sources(&self) -> Answer<Vec<Source>> {
-        let mut stmt=self.db.prepare("SELECT id,path,checked,problem,(SELECT count(DISTINCT asset) FROM media_paths WHERE source=r.id) FROM media_roots r ORDER BY r.rowid").map_err(error)?;
+    fn sources(&self, counts: bool) -> Answer<Vec<Source>> {
+        // A background scan only needs the source list, not per-root statistics.
+        let mut stmt = self
+            .db
+            .prepare(
+                "SELECT id,path,checked,problem,CASE WHEN ?1 THEN
+              (SELECT count(DISTINCT asset) FROM media_paths WHERE source=r.id) ELSE 0 END
+              FROM media_roots r ORDER BY r.rowid",
+            )
+            .map_err(error)?;
         let rows = stmt
-            .query_map([], |r| {
+            .query_map([counts], |r| {
                 Ok(Source {
                     id: r.get(0)?,
                     path: r.get(1)?,
@@ -248,11 +257,73 @@ impl Store {
             .pop()
             .ok_or_else(|| "素材已移除或目录已更新".into())
     }
+    // The dashboard needs exact totals and at most six thumbnails. There is
+    // exactly one path per asset when the counts match: scans and removals
+    // prune orphaned assets in the same transaction. Otherwise use the normal
+    // canonicalization for overlapping roots, offline volumes and hard links.
+    fn recent(&self, project: Option<&str>) -> Answer<View> {
+        let mut totals = Stats::default();
+        let items = if project.is_none()
+            && self
+                .db
+                .query_row(
+                    "SELECT (SELECT count(*) FROM media)=(SELECT count(*) FROM media_paths)",
+                    [],
+                    |r| r.get::<_, bool>(0),
+                )
+                .map_err(error)?
+        {
+            // Accumulate in Rust to keep saturating byte counts for sparse files.
+            let mut sizes = self
+                .db
+                .prepare(
+                    "SELECT bytes,r.problem IS NOT NULL FROM media_paths p
+                JOIN media_roots r ON p.source=r.id",
+                )
+                .map_err(error)?;
+            let mut rows = sizes.query([]).map_err(error)?;
+            while let Some(row) = rows.next().map_err(error)? {
+                totals.count += 1;
+                totals.bytes = totals.bytes.saturating_add(row.get(0).map_err(error)?);
+                totals.offline += usize::from(row.get::<_, bool>(1).map_err(error)?);
+            }
+            let mut stmt = self
+                .db
+                .prepare(
+                    "SELECT p.asset FROM media_paths p JOIN media_roots r ON p.source=r.id
+                 ORDER BY p.modified DESC,r.problem IS NOT NULL,length(r.path) DESC,p.path LIMIT 6",
+                )
+                .map_err(error)?;
+            let ids = stmt
+                .query_map([], |r| r.get::<_, String>(0))
+                .map_err(error)?;
+            ids.map(|id| self.asset(&id.map_err(error)?))
+                .collect::<Answer<_>>()?
+        } else {
+            let mut assets = self.assets(None, project)?;
+            for asset in &assets {
+                totals.add(asset);
+            }
+            assets.truncate(6);
+            assets
+        };
+        Ok(View {
+            sources: vec![],
+            groups: vec![],
+            matches: totals.count,
+            items,
+            totals,
+            busy: false,
+        })
+    }
     fn view(&self, q: Query) -> Answer<View> {
         if let Some(project) = &q.project {
             self.get(project)?;
         }
-        let sources = self.sources()?;
+        if q.recent {
+            return self.recent(q.project.as_deref());
+        }
+        let sources = self.sources(true)?;
         let mut groups: HashMap<String, Group> = HashMap::new();
         let mut totals = Stats::default();
         let mut matches = 0;
@@ -362,7 +433,7 @@ pub async fn media_change(window: WebviewWindow, app: AppHandle, change: Change)
                 Change::Add { path } => ws.store()?.add_source(&path)?,
                 _ => (),
             }
-            let sources = ws.store()?.sources()?;
+            let sources = ws.store()?.sources(false)?;
             changed(&app);
             for source in sources {
                 let files = scanner.walk(&source.path)?;
