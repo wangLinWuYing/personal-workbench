@@ -818,3 +818,60 @@ fn migration_preserves_selected_project_and_removal_returns_to_previous() {
     assert!(s.previous().unwrap().is_none());
     assert!(s.get(&c).is_ok());
 }
+#[test]
+fn simultaneous_switches_and_late_launch_results_keep_the_pair_consistent_on_disk() {
+    use std::{sync::Barrier, thread, time::Instant};
+    let tmp = Temp::new();
+    let ws = Workspace::new(Some(&tmp.0)).unwrap();
+    let mut s = ws.store().unwrap();
+    selected(&mut s);
+    let a = s.save(None, 0, draft(), false).unwrap();
+    let b = s
+        .save(
+            None,
+            0,
+            Config {
+                root: "/example/other".into(),
+                name: "B".into(),
+                ..draft()
+            },
+            false,
+        )
+        .unwrap();
+    let job = start(&mut s, &a, Action::Continue {});
+    drop(s);
+    let barrier = Barrier::new(8);
+    let started = Instant::now();
+    thread::scope(|scope| {
+        for n in 0..8 {
+            let (ws, barrier, a, b) = (&ws, &barrier, &a, &b);
+            scope.spawn(move || {
+                barrier.wait();
+                for i in 0..100 {
+                    let (key, previous) = if (i + n) % 2 == 0 { (a, b) } else { (b, a) };
+                    let mut s = ws.store().unwrap();
+                    s.select(key).unwrap();
+                    assert_eq!(s.current_only().unwrap().active.as_ref(), Some(key));
+                    assert_eq!(s.previous().unwrap().as_ref(), Some(previous));
+                    assert!(s.ensure_current("project", previous).is_err());
+                }
+            });
+        }
+    });
+    eprintln!("8 x 100 SQLite selections {:?}", started.elapsed());
+    let mut s = ws.store().unwrap();
+    s.select(&b).unwrap();
+    complete(&mut s, &job, Status::Opened);
+    complete(&mut s, &job, Status::Reused);
+    drop(s);
+    drop(ws);
+    let ws = Workspace::new(Some(&tmp.0)).unwrap();
+    let s = ws.store().unwrap();
+    assert_eq!(s.current_only().unwrap().active, Some(b.clone()));
+    assert_eq!(s.previous().unwrap(), Some(a.clone()));
+    assert!(s.get(&b).unwrap().run.is_none());
+    assert_eq!(
+        s.get(&a).unwrap().last.as_ref().unwrap().target,
+        open(EDITOR)
+    );
+}

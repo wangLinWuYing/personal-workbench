@@ -56,6 +56,56 @@ fn watch(
     Some(watcher)
 }
 
+// Only requests received before a walk may be coalesced. Changes arriving
+// during a walk stay on the channel and are handled by the next iteration.
+#[derive(Default)]
+struct Checks {
+    opened: HashSet<String>,
+    dirty: HashSet<String>,
+    check_at: Option<Instant>,
+    flush: Option<Instant>,
+}
+impl Checks {
+    fn open(&mut self, project: Option<String>, now: Instant) {
+        if let Some(id) = project {
+            self.dirty.remove(&id);
+            self.opened.insert(id);
+            if self.dirty.is_empty() {
+                self.flush = None;
+            }
+        }
+        // A removal (None) also needs a pass to release stale watchers.
+        self.check_at
+            .get_or_insert(now + Duration::from_millis(200));
+    }
+    fn change(&mut self, id: String, now: Instant) {
+        if !self.opened.contains(&id) {
+            self.dirty.insert(id);
+            self.flush.get_or_insert(now + Duration::from_millis(650));
+        }
+    }
+    fn deadline(&self, next: Instant) -> Instant {
+        self.flush
+            .unwrap_or(next)
+            .min(next)
+            .min(self.check_at.unwrap_or(next))
+    }
+    fn take_opened(&mut self, now: Instant) -> Option<HashSet<String>> {
+        if self.check_at? > now {
+            return None;
+        }
+        self.check_at = None;
+        Some(std::mem::take(&mut self.opened))
+    }
+    fn take_dirty(&mut self, now: Instant) -> Option<HashSet<String>> {
+        if self.flush? > now {
+            return None;
+        }
+        self.flush = None;
+        Some(std::mem::take(&mut self.dirty))
+    }
+}
+
 struct Worker {
     tx: SyncSender<Request>,
     excluded: Option<PathBuf>,
@@ -108,27 +158,14 @@ impl Worker {
         let _ = self.run(&app, None, true);
         let mut next = Instant::now() + Duration::from_secs(120);
         let mut prune = Instant::now() + Duration::from_secs(3600);
-        let mut opened = HashSet::new();
-        let mut check_at = None;
-        let mut pending = HashSet::new();
-        let mut flush = None;
+        let mut checks = Checks::default();
         loop {
-            let timeout = flush
-                .unwrap_or(next)
-                .min(next)
-                .min(check_at.unwrap_or(next))
+            let timeout = checks
+                .deadline(next)
                 .saturating_duration_since(Instant::now());
             match rx.recv_timeout(timeout) {
-                Ok(Request::Dirty(id)) => {
-                    pending.insert(id);
-                    flush.get_or_insert_with(|| Instant::now() + Duration::from_millis(650));
-                }
-                Ok(Request::Open(project)) => {
-                    // A burst of switches still checks every distinct project.
-                    // Keep a deadline even for removal (None) to prune watchers.
-                    opened.extend(project);
-                    check_at.get_or_insert_with(|| Instant::now() + Duration::from_millis(200));
-                }
+                Ok(Request::Dirty(id)) => checks.change(id, Instant::now()),
+                Ok(Request::Open(project)) => checks.open(project, Instant::now()),
                 Ok(Request::Refresh(project, reply)) => {
                     let ids = project.map(|id| HashSet::from([id]));
                     if let Ok(counts) = self.run(&app, ids.as_ref(), true) {
@@ -147,20 +184,17 @@ impl Worker {
                 }
                 prune = Instant::now() + Duration::from_secs(3600);
             }
-            if check_at.is_some_and(|t| Instant::now() >= t) {
-                let _ = self.run(&app, Some(&opened), true);
-                opened.clear();
-                check_at = None;
-            }
             if Instant::now() >= next {
                 let _ = self.run(&app, None, true);
                 next = Instant::now() + Duration::from_secs(120);
-                pending.clear();
-                flush = None;
-            } else if flush.is_some_and(|t| t <= Instant::now()) {
-                let _ = self.run(&app, Some(&pending), false);
-                pending.clear();
-                flush = None;
+                checks = Checks::default();
+            } else {
+                if let Some(ids) = checks.take_opened(Instant::now()) {
+                    let _ = self.run(&app, Some(&ids), true);
+                }
+                if let Some(ids) = checks.take_dirty(Instant::now()) {
+                    let _ = self.run(&app, Some(&ids), false);
+                }
             }
         }
     }
@@ -203,4 +237,35 @@ pub async fn memory_check(
     })
     .await
     .map_err(error)?
+}
+
+#[test]
+fn switches_absorb_matching_watcher_bursts_without_losing_later_writes() {
+    let now = Instant::now();
+    let mut checks = Checks::default();
+    let ms = |n| now + Duration::from_millis(n);
+    checks.change("A".into(), now);
+    checks.change("C".into(), now);
+    for i in 0..10_000 {
+        let id = if i % 2 == 0 { "A" } else { "B" };
+        checks.open(Some(id.into()), ms(i / 100));
+        checks.change(id.into(), ms(i / 100));
+    }
+    assert_eq!(checks.deadline(ms(120_000)), ms(200));
+    assert!(checks.take_opened(ms(199)).is_none());
+    assert_eq!(
+        checks.take_opened(ms(200)).unwrap(),
+        HashSet::from(["A".into(), "B".into()])
+    );
+    assert_eq!(
+        checks.take_dirty(ms(650)).unwrap(),
+        HashSet::from(["C".into()])
+    );
+    checks.change("A".into(), ms(651));
+    assert_eq!(
+        checks.take_dirty(ms(1301)).unwrap(),
+        HashSet::from(["A".into()])
+    );
+    checks.open(None, ms(1500));
+    assert!(checks.take_opened(ms(1700)).unwrap().is_empty());
 }
