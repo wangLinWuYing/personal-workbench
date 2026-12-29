@@ -71,6 +71,7 @@ function App() {
   const dropEditor = useRef<((picks: Picked[]) => void) | null>(null)
   const latestDrop = useRef<(batch: Files) => void>(() => {})
   const version = useRef(0)
+  const notified = useRef(false)
   const timer = useRef<number>(undefined)
   function tell(message: string) {
     window.clearTimeout(timer.current)
@@ -82,6 +83,10 @@ function App() {
     try {
       const next = await invoke<Snapshot>('snapshot')
       if (ticket === version.current) {
+        if (next.notice && !notified.current) {
+          notified.current = true
+          tell(next.notice)
+        }
         setData(next)
         setFatal('')
       }
@@ -410,7 +415,7 @@ function App() {
             <Database size={14} />
             本机存储
           </span>
-          <small>M5 · 汇总与交接</small>
+          <small>M6 · 本机试用</small>
         </div>
       </aside>
       <main>
@@ -482,7 +487,7 @@ function App() {
                   ? '拖入窗口即可关联资源'
                   : page === 'privacy'
                     ? '仅使用独立样例数据'
-                    : '个人工作台 · 0.6.0'}
+                    : '个人工作台 · 0.7.0'}
           </span>
         </footer>
       </main>

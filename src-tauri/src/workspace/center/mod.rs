@@ -341,6 +341,7 @@ impl Monitor {
     }
 }
 
+#[derive(Default)]
 pub struct Center {
     monitor: Mutex<Monitor>,
     serial: Mutex<()>,
@@ -353,19 +354,6 @@ impl Center {
         if let Ok(mut sizes) = self.expanded.lock() {
             sizes.remove(label);
         }
-    }
-    pub fn new(ws: &Workspace) -> Answer<Self> {
-        ws.store()?.db.execute_batch("
-      CREATE TABLE IF NOT EXISTS center_apps(path TEXT PRIMARY KEY, favorite INTEGER NOT NULL, custom INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS center_grants(id TEXT PRIMARY KEY,name TEXT NOT NULL);
-    ").map_err(error)?;
-        Ok(Self {
-            monitor: Mutex::default(),
-            serial: Mutex::default(),
-            catalog: Mutex::default(),
-            containers: Mutex::default(),
-            expanded: Mutex::default(),
-        })
     }
     fn poll(&self, ws: &Workspace) -> Answer<()> {
         let extra = {

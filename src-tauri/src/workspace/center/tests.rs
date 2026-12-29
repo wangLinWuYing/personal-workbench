@@ -117,7 +117,7 @@ fn real_listener_can_be_granted_revoked_and_stopped_without_touching_other_insta
         }
     }
     let ws = Workspace::new(None).unwrap();
-    let center = Center::new(&ws).unwrap();
+    let center = Center::default();
     let socket = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = socket.local_addr().unwrap().port();
     drop(socket);
@@ -185,7 +185,7 @@ fn real_listener_can_be_granted_revoked_and_stopped_without_touching_other_insta
     center.change(&ws, grant(&item, true)).unwrap();
     drop(worker);
     worker = launch();
-    let center = Center::new(&ws).unwrap();
+    let center = Center::default();
     let next = find(&center, worker.0.id());
     assert_eq!(next.grant, Some("always"));
     assert!(center.change(&ws, stop(&item)).is_err());
@@ -219,7 +219,7 @@ fn favorites_and_unavailable_grants_reopen_and_can_be_removed() {
     let id = hash(&pick.path);
     {
         let ws = Workspace::new(Some(&dir.0)).unwrap();
-        let center = Center::new(&ws).unwrap();
+        let center = Center::default();
         let add = || Change::Add {
             path: pick.path.clone(),
             custom: true,
@@ -237,7 +237,7 @@ fn favorites_and_unavailable_grants_reopen_and_can_be_removed() {
             .unwrap();
     }
     let ws = Workspace::new(Some(&dir.0)).unwrap();
-    let center = Center::new(&ws).unwrap();
+    let center = Center::default();
     center.poll(&ws).unwrap();
     assert!(center
         .monitor

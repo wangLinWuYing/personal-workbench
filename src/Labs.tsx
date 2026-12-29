@@ -1,3 +1,4 @@
+import { Backups } from './Backups'
 import { useRef, useState, type ReactNode } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import {
@@ -241,6 +242,7 @@ export function Lab({
   if (page === 'windows')
     detail = (
       <>
+        <Backups />
         <Card title="窗口复用测试 · 样例窗口" extra={launch}>
           <Row
             icon={FolderOpen}

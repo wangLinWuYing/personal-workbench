@@ -674,3 +674,45 @@ fn shortcut_can_only_launch_saved_apps_and_preserves_project_memory() {
     s.finish(&job, &task, outcome(Status::Opened)).unwrap();
     assert!(s.get(&key).unwrap().last.is_none());
 }
+#[test]
+fn restart_resumes_each_project_from_its_own_entry_and_plan() {
+    let dir = Temp::new();
+    let ws = Workspace::new(Some(&dir.0)).unwrap();
+    let mut s = ws.store().unwrap();
+    selected(&mut s);
+    let dev = s.save(None, 0, draft(), false).unwrap();
+    let mut design = draft();
+    design.name = "设计".into();
+    design.root = "/example/other".into();
+    design.pinned = Some("test".into());
+    let art = s.save(None, 0, design, false).unwrap();
+    for key in [&dev, &art] {
+        let job = start(&mut s, key, Action::Continue {});
+        while let Some(task) = s.next(&job).unwrap() {
+            s.finish(&job, &task, outcome(Status::Opened)).unwrap();
+        }
+    }
+    drop(s);
+    drop(ws);
+
+    let ws = Workspace::new(Some(&dir.0)).unwrap();
+    let mut s = ws.store().unwrap();
+    for (key, entry, root, app) in [
+        (&art, "project", "/example/other", OTHER),
+        (&dev, "quick", ROOT, EDITOR),
+    ] {
+        let record = s.get(key).unwrap();
+        assert_eq!(record.last.as_ref().unwrap().target, open(app));
+        let rev = record.revision;
+        let Start::Work(job) = s.begin(key, rev, entry, Action::Continue {}).unwrap() else {
+            panic!("expected a new launch");
+        };
+        let task = s.next(&job).unwrap().unwrap();
+        assert_eq!(task.target.path, root);
+        assert_eq!(task.target.app.as_deref(), Some(app));
+        s.finish(&job, &task, outcome(Status::Reused)).unwrap();
+        while let Some(task) = s.next(&job).unwrap() {
+            s.finish(&job, &task, outcome(Status::Opened)).unwrap();
+        }
+    }
+}

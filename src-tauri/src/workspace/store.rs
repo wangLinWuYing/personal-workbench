@@ -72,10 +72,15 @@ enum Write {
 
 impl Store {
     pub fn new(db: Connection) -> Answer<Self> {
+        super::backups::version(&db)?;
+        db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON;")
+            .map_err(error)?;
+        let migration = db.unchecked_transaction().map_err(error)?;
         db.execute_batch(
             "
-            PRAGMA foreign_keys=ON;
-            PRAGMA secure_delete=ON;
+            CREATE TABLE IF NOT EXISTS pending_restore(singleton INTEGER PRIMARY KEY CHECK(singleton=1), backup TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS center_apps(path TEXT PRIMARY KEY, favorite INTEGER NOT NULL, custom INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS center_grants(id TEXT PRIMARY KEY,name TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS projects(
                 id TEXT PRIMARY KEY, root TEXT NOT NULL UNIQUE, document TEXT NOT NULL
             );
@@ -131,6 +136,9 @@ impl Store {
             )
             .map_err(error)?;
         }
+        db.pragma_update(None, "user_version", super::backups::VERSION)
+            .map_err(error)?;
+        migration.commit().map_err(error)?;
         Ok(Self {
             db,
             projects,

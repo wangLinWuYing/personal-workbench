@@ -136,6 +136,9 @@ impl Worker {
             if Instant::now() >= prune {
                 if let Ok(store) = app.state::<Workspace>().store() {
                     let _ = expire(&store.db, now());
+                    if let Some(vault) = &app.state::<Workspace>().backups {
+                        let _ = vault.prune(now());
+                    }
                 }
                 prune = Instant::now() + Duration::from_secs(3600);
             }

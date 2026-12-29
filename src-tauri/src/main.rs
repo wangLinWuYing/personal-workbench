@@ -43,6 +43,7 @@ fn can_preview() -> Option<bool> {
 
 #[derive(Serialize)]
 struct Snapshot {
+    notice: Option<String>,
     windows: Vec<String>,
     history: Vec<Event>,
     shortcut: bool,
@@ -82,6 +83,11 @@ fn snapshot(window: WebviewWindow, app: AppHandle) -> Answer<Snapshot> {
         vec![]
     };
     Ok(Snapshot {
+        notice: if window.label() == "main" {
+            app.state::<Workspace>().backup_notice()
+        } else {
+            None
+        },
         windows: app.webview_windows().into_keys().collect(),
         history,
         shortcut: state.shortcut,
@@ -257,6 +263,7 @@ fn main() {
             workspace::library::media_show,
             workspace::library::media_file,
             workspace::library::app_icon,
+            workspace::backups::backups,
             workspace::reports::reports,
             workspace::memory::memory_view,
             workspace::memory::memory_edit,
@@ -278,7 +285,7 @@ fn main() {
                 Some(root)
             };
             let ws = Workspace::new(dir.as_deref())?;
-            app.manage(Center::new(&ws)?);
+            app.manage(Center::default());
             app.manage(workspace::reports::Jobs::default());
             app.manage(ws);
             Center::start(app.handle().clone());
@@ -357,7 +364,9 @@ fn main() {
 #[test]
 fn limited_windows_cannot_manage_services_or_grants() {
     for label in ["quick", "project", "sample", "service"] {
-        for action in ["control", "privacy", "clear", "edit", "memory", "reports"] {
+        for action in [
+            "control", "privacy", "clear", "edit", "memory", "reports", "backups",
+        ] {
             assert!(permit(label, action).is_err());
         }
     }

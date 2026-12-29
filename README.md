@@ -2,7 +2,7 @@
 
 把一个本地文件夹和散落在其他位置的工程、资料、应用、网页存成项目。点一次「继续工作」就能按预设顺序打开它们。每个项目可以有自己的首页，同一份素材也可以同时关联多个项目。
 
-当前为 **M5 · 汇总与交接，v0.6.0**。使用 Tauri 2、React、TypeScript、Rust 和 SQLite。macOS 已接入原生启动、按需窗口预览和后台服务监控，Windows 适配仍在规划中。
+当前为 **M6 · Mac 本机试用，v0.7.0**。使用 Tauri 2、React、TypeScript、Rust 和 SQLite。macOS 已接入原生启动、按需窗口预览和后台服务监控，Windows 适配仍在规划中。
 
 ## 上手
 
@@ -20,6 +20,7 @@
 12. 在「快速笔记」选择项目，记录笔记、决定、验证结果或待办，用 ⌘Enter 保存。待办可直接勾选。点击记录可查看来源和时间、更正或删除。
 13. 打开「汇总与交接」，选择项目摘要、日报、周报、月报或交接文档。点击「设置授权」选择本机摘录或 DeepSeek 及允许使用的资料。先预览，再确认生成。在项目的工作记忆中点「汇总」可直接选中这个项目。
 14. 从历史报告打开结果。部分项目失败时可单独补充。点击「导出 Markdown」选择保存位置。更正或删除工作记录时，可勾选需要同步的历史报告。
+15. 在「窗口与权限 → 本机备份」创建、校验或删除备份。点「恢复」并确认后工作台会退出，再次打开时先备份当前项目库，然后执行恢复。
 
 红色关闭按钮隐藏主窗口。可从菜单栏再次显示或退出工作台。退出不会关闭已打开的外部应用和文档。
 
@@ -40,13 +41,16 @@ npm test
 cargo fmt --manifest-path src-tauri/Cargo.toml --check
 cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings
 npm run test:macos
-npm run bundle
+npm run dmg
 ```
 
-构建产物位于 `src-tauri/target/release/bundle/macos/Personal Workbench.app`。应用使用本地临时签名，尚未做 Developer ID 签名和公证。独立复测和已知限制见 [M5 汇总与交接](docs/M5.md)、[M4 工作记忆](docs/M4.md)、[M3 应用与服务](docs/M3.md)、[M2 素材与布局](docs/M2.md) 和 [M1 启动验证](docs/M1.md)。
+`npm run dmg` 包含 `npm run bundle`，并生成当前架构的 DMG 和 SHA-256 校验文件，见 `src-tauri/target/release/bundle/dmg/`。安装、恢复和跨日试用步骤见 [M6 Mac 本机试用](docs/M6.md)。
+
+应用包位于 `src-tauri/target/release/bundle/macos/Personal Workbench.app`。应用使用本地临时签名，尚未做 Developer ID 签名和公证。独立复测和已知限制见 [M5 汇总与交接](docs/M5.md)、[M4 工作记忆](docs/M4.md)、[M3 应用与服务](docs/M3.md)、[M2 素材与布局](docs/M2.md) 和 [M1 启动验证](docs/M1.md)。
 
 ## 本地数据与权限
 
+- 首次升级旧项目库会先创建本机备份。备份与项目库同盘，未加密，保留 7 天。仅收录最近 83 天的自动记录，笔记与报告不限日期。备份不含源文件、活动日志、钥匙串密钥、AI 授权和服务接管授权。恢复后需重新授权。
 - 项目配置、路径、完整网址、最近一次启动结果和上次成功记录保存在应用数据目录的 `workspace.sqlite3`。请勿把令牌放进网址。打开网页会让目标浏览器访问相应地址。工作记忆与报告的发送范围见下文。
 - 布局、素材索引和项目关联也保存在同一 SQLite 文件中，未做应用层加密。素材索引只覆盖加入素材库的目录。移除目录会清除该目录独有的索引及关联，磁盘文件保留。离线目录仍保留上次成功扫描的结果。
 - 活动记录仍用 `m0.sqlite3`。最多保留 40 条，超过 90 天的记录在读取时隐藏、写入时清理。清空活动记录不会移除项目和工作记忆。
@@ -66,4 +70,4 @@ npm run bundle
 | [M3](docs/M3.md) | 应用与六类服务管理、资源监控及异常提醒 |
 | [M4](docs/M4.md) | 自动工作记录、补查、手动笔记与保留期限 |
 | [M5](docs/M5.md) | 按项目授权的汇总、局部补充、报告同步和交接 |
-| M6 | Mac 安装包与跨两天的实际试用 |
+| [M6](docs/M6.md) | Mac 安装包、项目库迁移、备份恢复与跨日试用 |

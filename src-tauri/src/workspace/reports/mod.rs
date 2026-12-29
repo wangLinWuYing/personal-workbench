@@ -590,3 +590,17 @@ pub async fn reports(window: WebviewWindow, app: AppHandle, command: Command) ->
         _ => unreachable!(),
     }
 }
+pub(super) fn validate_history(db: &Connection) -> Answer<()> {
+    let mut stmt = db
+        .prepare("SELECT id,document FROM reports")
+        .map_err(error)?;
+    let mut rows = stmt.query([]).map_err(error)?;
+    while let Some(row) = rows.next().map_err(error)? {
+        let report: Report = serde_json::from_str(&row.get::<_, String>(1).map_err(error)?)
+            .map_err(|_| "报告格式无法读取")?;
+        if report.id != row.get::<_, String>(0).map_err(error)? {
+            return Err("报告索引与内容不匹配".into());
+        }
+    }
+    Ok(())
+}

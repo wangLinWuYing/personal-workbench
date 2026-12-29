@@ -1,3 +1,4 @@
+pub mod backups;
 pub mod center;
 pub mod layout;
 pub mod library;
@@ -30,11 +31,12 @@ pub struct Workspace {
     // Serialize only native dispatch, never hold the database lock while waiting for an app.
     launcher: Mutex<()>,
     _lock: Option<File>,
+    backups: Option<backups::Vault>,
 }
 
 impl Workspace {
     pub fn new(dir: Option<&Path>) -> Answer<Self> {
-        let (db, lock) = if let Some(root) = dir {
+        let (store, lock, backups) = if let Some(root) = dir {
             let lock = File::options()
                 .read(true)
                 .write(true)
@@ -44,15 +46,18 @@ impl Workspace {
                 .map_err(error)?;
             lock.try_lock()
                 .map_err(|_| "此数据目录已在另一个工作台中打开")?;
-            (
-                Connection::open(root.join("workspace.sqlite3")).map_err(error)?,
-                Some(lock),
-            )
+            let (store, vault) = backups::open(root)?;
+            (store, Some(lock), Some(vault))
         } else {
-            (Connection::open_in_memory().map_err(error)?, None)
+            (
+                Store::new(Connection::open_in_memory().map_err(error)?)?,
+                None,
+                None,
+            )
         };
         Ok(Self {
-            state: Mutex::new(Store::new(db)?),
+            state: Mutex::new(store),
+            backups,
             scanner: library::Scanner::default(),
             launcher: Mutex::new(()),
             _lock: lock,

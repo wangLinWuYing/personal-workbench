@@ -86,6 +86,7 @@ export type Action =
 
 export type WindowTarget = 'quick' | 'sample' | 'project' | 'service' | 'main'
 export type Snapshot = {
+  notice?: string | null
   shortcut: boolean
   capture: boolean | null
   inspect: boolean

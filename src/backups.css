@@ -1,0 +1,49 @@
+.backup-card {
+  padding-bottom: 15px;
+}
+.backup-card .hint,
+.backup-card details,
+.backup-confirm p {
+  line-height: 1.7;
+  margin-top: 10px;
+}
+.backup-card details {
+  font-size: 12px;
+  color: var(--muted);
+}
+.backup-card summary {
+  color: var(--accent);
+  cursor: pointer;
+}
+.backup-card details p {
+  margin-top: 5px;
+}
+.backup-list {
+  margin-top: 8px;
+  max-height: 226px;
+  overflow: auto;
+}
+.backup-list .row {
+  gap: 10px;
+}
+.backup-result,
+.backup-error {
+  padding: 8px 11px;
+  font-size: 12px;
+  color: #48429b;
+  border-radius: 8px;
+  background: #f0f1ff;
+  margin-top: 10px;
+  overflow-wrap: anywhere;
+}
+.backup-error {
+  color: #ad4034;
+  background: #fff2ea;
+}
+.backup-confirm .sheet-body {
+  font-size: 14px;
+  line-height: 1.5;
+}
+.backup-confirm p {
+  color: #575f76;
+}

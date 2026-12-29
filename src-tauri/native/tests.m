@@ -1,9 +1,38 @@
 // Exercise the private AppKit predicates without launching GUI applications
 // or requesting access to other windows.
+#import <AppKit/AppKit.h>
+#import <ApplicationServices/ApplicationServices.h>
+#import <ScreenCaptureKit/ScreenCaptureKit.h>
+
+// Model denied system permissions only in this test executable.
+static int captureChecks = 0;
+#define AXIsProcessTrusted() false
+#define CGPreflightScreenCaptureAccess() (++captureChecks, false)
 #import "mac.m"
+#import "center.m"
+#undef CGPreflightScreenCaptureAccess
+#undef AXIsProcessTrusted
 #include <assert.h>
 #include <sys/wait.h>
 #include <util.h>
+
+// A command-line test runner need not have an NSRunningApplication.
+@interface LiveFixture : NSObject
+@end
+@implementation LiveFixture
+- (BOOL)isTerminated { return NO; }
+@end
+
+static void checkDeniedPermissions(void) {
+    assert(!wb_trusted());
+    NSURL *target = [NSURL fileURLWithPath:@"/tmp/workbench-test.txt"];
+    assert(inspect((id)[LiveFixture new], target, NO) == Unknown);
+    assert(wb_windows(getpid(), "fixture", 0) == NULL);
+    if (@available(macOS 14.0, *)) {
+        assert(captureChecks == 1);
+    }
+    puts("Denied accessibility and screen capture checks passed");
+}
 
 static void checkDocuments(void) {
     NSURL *file = [NSURL fileURLWithPath:@"/tmp/设计 A/开工清单.txt"];
@@ -65,6 +94,7 @@ int main(void) {
     checkSession();
     @autoreleasepool {
         checkDocuments();
+        checkDeniedPermissions();
     }
     return 0;
 }
