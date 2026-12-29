@@ -881,3 +881,14 @@ dialog::backdrop {
   text-align: center;
   margin: 50px 0;
 }
+
+.previous-project {
+  margin-left: auto;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+}
+.previous-project:hover {
+  color: var(--accent);
+  background: #ffffff90;
+}

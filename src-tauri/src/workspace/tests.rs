@@ -730,3 +730,91 @@ fn inherited_descriptor_does_not_delay_reopening_workspace() {
     assert!(Workspace::new(Some(&dir.0)).is_err());
     drop(reopened);
 }
+#[test]
+fn previous_selection_survives_restart_and_is_only_visible_in_main() {
+    let dir = Temp::new();
+    let file = dir.0.join("pair.sqlite3");
+    let mut s = Store::new(Connection::open(&file).unwrap()).unwrap();
+    selected(&mut s);
+    let a = s.save(None, 0, draft(), false).unwrap();
+    assert_eq!(s.previous().unwrap(), None);
+    let b = s
+        .save(
+            None,
+            0,
+            Config {
+                root: "/example/other".into(),
+                ..draft()
+            },
+            false,
+        )
+        .unwrap();
+    assert_eq!(s.previous().unwrap().as_ref(), Some(&a));
+    s.select(&a).unwrap();
+    s.select(&a).unwrap();
+    assert!(s.select("deleted").is_err());
+    assert!(s.current_only().unwrap().previous.is_none());
+    assert!(s.overview(false).unwrap().previous.is_none());
+    drop(s);
+    let mut s = Store::new(Connection::open(file).unwrap()).unwrap();
+    assert_eq!(s.overview(true).unwrap().previous.as_ref(), Some(&b));
+    let job = start(&mut s, &b, Action::Continue {});
+    assert_eq!(s.previous().unwrap().as_ref(), Some(&a));
+    s.select(&a).unwrap();
+    complete(&mut s, &job, Status::Opened);
+    complete(&mut s, &job, Status::Opened);
+    assert_eq!(s.overview(true).unwrap().active.as_ref(), Some(&a));
+    assert_eq!(s.previous().unwrap().as_ref(), Some(&b));
+    s.remove(&b, s.get(&b).unwrap().revision).unwrap();
+    assert_eq!(s.previous().unwrap(), None);
+    assert_eq!(s.overview(true).unwrap().active.as_ref(), Some(&a));
+}
+
+#[test]
+fn migration_preserves_selected_project_and_removal_returns_to_previous() {
+    let dir = Temp::new();
+    let file = dir.0.join("workspace.sqlite3");
+    let mut s = Store::new(Connection::open(&file).unwrap()).unwrap();
+    selected(&mut s);
+    let a = s.save(None, 0, draft(), false).unwrap();
+    s.db.execute_batch("ALTER TABLE current_project DROP COLUMN previous; PRAGMA user_version=6;")
+        .unwrap();
+    drop(s);
+    let ws = Workspace::new(Some(&dir.0)).unwrap();
+    assert!(ws.backup_notice().is_some());
+    let mut s = ws.store().unwrap();
+    assert_eq!(s.overview(true).unwrap().active.as_ref(), Some(&a));
+    assert!(s.previous().unwrap().is_none());
+    selected(&mut s);
+    let b = s
+        .save(
+            None,
+            0,
+            Config {
+                root: "/example/other".into(),
+                ..draft()
+            },
+            false,
+        )
+        .unwrap();
+    let third = Temp::new();
+    let picked = paths::pick(&third.0).unwrap();
+    s.choices.register(&picked);
+    let c = s
+        .save(
+            None,
+            0,
+            Config {
+                root: picked.path,
+                ..draft()
+            },
+            false,
+        )
+        .unwrap();
+    s.select(&a).unwrap();
+    s.select(&b).unwrap();
+    s.remove(&b, 1).unwrap();
+    assert_eq!(s.overview(true).unwrap().active.as_ref(), Some(&a));
+    assert!(s.previous().unwrap().is_none());
+    assert!(s.get(&c).is_ok());
+}

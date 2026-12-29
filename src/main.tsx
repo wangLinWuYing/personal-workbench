@@ -5,6 +5,7 @@ import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
   AppWindow,
+  ArrowLeftRight,
   NotebookTabs,
   Database,
   FolderPlus,
@@ -83,7 +84,7 @@ function App() {
   const version = useRef(0)
   const refreshing = useRef(false)
   const selection = useRef(0)
-  const selectByNumber = useRef<(index: number) => void>(() => {})
+  const selectByNumber = useRef<(digit: number) => void>(() => {})
   const currentPage = useRef(page)
   currentPage.current = page
   const notified = useRef(false)
@@ -178,11 +179,11 @@ function App() {
         (e.metaKey || e.ctrlKey) &&
         !e.altKey &&
         !e.shiftKey &&
-        /^Digit[1-9]$/.test(e.code) &&
+        /^Digit[0-9]$/.test(e.code) &&
         !document.querySelector('dialog[open]')
       ) {
         e.preventDefault()
-        if (!e.repeat) selectByNumber.current(Number(e.code.slice(-1)) - 1)
+        if (!e.repeat) selectByNumber.current(Number(e.code.slice(-1)))
         return
       }
       if (
@@ -215,6 +216,12 @@ function App() {
       window.clearTimeout(timer.current)
     }
   }, [])
+  useEffect(() => {
+    if (label === 'main' && (page === 'project' || page === 'board'))
+      document
+        .querySelector('.projects-nav .active')
+        ?.scrollIntoView({ block: 'nearest' })
+  }, [page, data?.workspace?.active])
   if (!data)
     return (
       <div className="loading">
@@ -267,16 +274,19 @@ function App() {
     const ticket = ++selection.current
     if (target === 'board') void prepareLayout(item.id).catch(() => {})
     try {
-      await api.select(item, false)
+      const previous = await api.select(item, false)
       if (ticket !== selection.current) {
         void refresh()
         return
       }
-      // Selection changes only the active ID. Never apply an older snapshot over it.
+      // Selection changes only the active and previous IDs. Never apply an older snapshot over it.
       version.current++
       setData((prev) =>
         prev?.workspace
-          ? { ...prev, workspace: { ...prev.workspace, active: item.id } }
+          ? {
+              ...prev,
+              workspace: { ...prev.workspace, active: item.id, previous },
+            }
           : prev,
       )
       currentPage.current = target
@@ -291,9 +301,11 @@ function App() {
       }
     }
   }
-  selectByNumber.current = (index) => {
-    const project = space.projects[index]
+  const previous = space.projects.find((item) => item.id === space.previous)
+  selectByNumber.current = (digit) => {
+    const project = digit === 0 ? previous : space.projects[digit - 1]
     if (project) void switchProject(project, 'board')
+    else if (!digit) tell('还没有可返回的项目')
   }
   const actions: Actions = {
     ...commands,
@@ -436,6 +448,17 @@ function App() {
         </nav>
         <div className="group-heading">
           <span>项目 · {space.projects.length}</span>
+          {previous && (
+            <button
+              className="square previous-project"
+              aria-label={'返回上一个项目 · ' + previous.name}
+              title={'返回 ' + previous.name + ' · ⌘0'}
+              onClick={() => actions.board(previous)}
+            >
+              <ArrowLeftRight size={14} />
+              <kbd>⌘0</kbd>
+            </button>
+          )}
           <button
             className="square"
             aria-label="添加项目"

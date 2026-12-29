@@ -322,6 +322,14 @@ fn main() {
             let open = MenuItem::with_id(app, "open", "显示工作台", true, None::<&str>)?;
             let quick = MenuItem::with_id(app, "quick", "快捷面板", true, None::<&str>)?;
             let exit = MenuItem::with_id(app, "quit", "退出个人工作台", true, None::<&str>)?;
+            // The macOS application menu is also available when another app
+            // owns the global shortcut or the tray icon is out of view.
+            #[cfg(target_os = "macos")]
+            if let Some(bar) = app.menu() {
+                let workbench =
+                    tauri::menu::Submenu::with_items(app, "工作台", true, &[&open, &quick])?;
+                bar.insert(&workbench, 2)?;
+            }
             let menu = Menu::with_items(app, &[&open, &quick, &exit])?;
             TrayIconBuilder::new()
                 .icon(app.default_window_icon().ok_or("缺少应用图标")?.clone())

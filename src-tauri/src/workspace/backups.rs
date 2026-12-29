@@ -17,7 +17,7 @@ use std::{
 };
 use tauri::{AppHandle, Manager, WebviewWindow};
 
-pub(super) const VERSION: u32 = 6;
+pub(super) const VERSION: u32 = 7;
 const DAY: u64 = 86400;
 const LIFETIME: u64 = 7 * DAY;
 

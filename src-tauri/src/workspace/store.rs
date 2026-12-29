@@ -12,6 +12,8 @@ use std::{
 
 #[derive(Serialize)]
 pub struct Overview {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) previous: Option<String>,
     pub active: Option<String>,
     pub projects: Vec<Summary>,
 }
@@ -70,6 +72,11 @@ enum Write {
     Progress,
 }
 
+// Store the pair atomically, including when a launch or save selects a project.
+// Progress on an older launch must never select that project again.
+const SELECT_PROJECT: &str = "UPDATE current_project SET previous=project, project=?1
+    WHERE singleton=1 AND project IS NOT ?1";
+
 impl Store {
     pub fn new(db: Connection) -> Answer<Self> {
         super::backups::version(&db)?;
@@ -92,6 +99,12 @@ impl Store {
         ",
         )
         .map_err(error)?;
+        if !db
+            .column_exists(None, "current_project", "previous")
+            .map_err(error)?
+        {
+            db.execute_batch("ALTER TABLE current_project ADD COLUMN previous TEXT REFERENCES projects(id) ON DELETE SET NULL").map_err(error)?;
+        }
         super::library::init(&db)?;
         super::memory::init(&db)?;
         super::reports::init(&db)?;
@@ -148,8 +161,19 @@ impl Store {
         })
     }
 
+    pub(super) fn previous(&self) -> Answer<Option<String>> {
+        self.db
+            .query_row(
+                "SELECT previous FROM current_project WHERE singleton=1",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(error)
+    }
+
     pub fn overview(&self, full: bool) -> Answer<Overview> {
         Ok(Overview {
+            previous: if full { self.previous()? } else { None },
             active: self.active.clone(),
             projects: self
                 .projects
@@ -183,11 +207,7 @@ impl Store {
         }
         let select = !matches!(write, Write::Progress);
         if select {
-            tx.execute(
-                "UPDATE current_project SET project=?1 WHERE singleton=1",
-                [&record.id],
-            )
-            .map_err(error)?;
+            tx.execute(SELECT_PROJECT, [&record.id]).map_err(error)?;
         }
         tx.commit().map_err(error)?;
         if select {
@@ -267,6 +287,7 @@ impl Store {
             vec![]
         };
         Ok(Overview {
+            previous: None,
             active: self.active.clone(),
             projects,
         })
@@ -284,12 +305,7 @@ impl Store {
         if self.active.as_deref() == Some(key) {
             return Ok(());
         }
-        self.db
-            .execute(
-                "UPDATE current_project SET project=?1 WHERE singleton=1",
-                [key],
-            )
-            .map_err(error)?;
+        self.db.execute(SELECT_PROJECT, [key]).map_err(error)?;
         self.active = Some(key.to_string());
         Ok(())
     }
@@ -300,21 +316,19 @@ impl Store {
             return Err("项目正在启动或已经变更，请刷新后再试".into());
         }
         let next = if self.active.as_deref() == Some(key) {
-            self.projects
-                .iter()
-                .find(|p| p.id != key)
-                .map(|p| p.id.clone())
+            self.previous()?.or_else(|| {
+                self.projects
+                    .iter()
+                    .find(|p| p.id != key)
+                    .map(|p| p.id.clone())
+            })
         } else {
             self.active.clone()
         };
         let tx = self.db.transaction().map_err(error)?;
         tx.execute("DELETE FROM projects WHERE id=?1", [key])
             .map_err(error)?;
-        tx.execute(
-            "UPDATE current_project SET project=?1 WHERE singleton=1",
-            [&next],
-        )
-        .map_err(error)?;
+        tx.execute(SELECT_PROJECT, [&next]).map_err(error)?;
         tx.commit().map_err(error)?;
         self.projects.retain(|p| p.id != key);
         self.active = next;

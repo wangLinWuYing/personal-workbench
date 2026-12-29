@@ -66,6 +66,8 @@ def launch(binary, data):
     env = dict(os.environ, WORKBENCH_TEST_DIR=str(data.resolve(strict=True)))
     env.pop("WORKBENCH_M0_EPHEMERAL", None)
     return subprocess.Popen([str(binary)], env=env)
+
+
 def check(data, interactive):
     db = sqlite3.connect((data / "workspace.sqlite3").as_uri() + "?mode=ro", uri=True)
     try:
@@ -73,16 +75,22 @@ def check(data, interactive):
             raise RuntimeError("SQLite quick_check failed")
         if db.execute("PRAGMA foreign_key_check").fetchone():
             raise RuntimeError("Broken foreign key")
-        rows = db.execute("""SELECT document, id=(SELECT project FROM current_project)
+        if db.execute("PRAGMA user_version").fetchone()[0] != 7:
+            raise RuntimeError("Missing selection migration")
+        rows = db.execute("""SELECT document, id=(SELECT project FROM current_project),
+                                    id=(SELECT previous FROM current_project)
                              FROM projects ORDER BY rowid""").fetchall()
         if len(rows) != 2:
             raise RuntimeError("Expected exactly two synthetic projects")
-        for (document, active), name, source in zip(
+        for (document, active, previous), name, source in zip(
             rows, ["Desk Alpha", "Desk Bravo"], ["main", "quick"]
         ):
             project = json.loads(document)
-            if project["config"]["name"] != name or active != (name == ("Desk Bravo" if interactive else "Desk Alpha")):
+            expected = "Desk Bravo" if interactive else "Desk Alpha"
+            if project["config"]["name"] != name or active != (name == expected):
                 raise RuntimeError(f"Unexpected selection for {name}")
+            if bool(previous) != (interactive and name == "Desk Alpha"):
+                raise RuntimeError(f"Unexpected previous selection for {name}")
             run = project["run"]
             if interactive:
                 if not run or run["source"] != source or [r["status"] for r in run["items"]] != ["opened"]:
@@ -91,6 +99,10 @@ def check(data, interactive):
                     raise RuntimeError(f"No target receipt for {name}")
             elif run:
                 raise RuntimeError("Startup launched a project unexpectedly")
+        if interactive:
+            count = db.execute("SELECT count(*) FROM memory_entries WHERE kind='action' AND title LIKE '启动 · %'").fetchone()[0]
+            if count != 2:
+                raise RuntimeError("Expected one launch per project")
         return rows
     finally:
         db.close()
@@ -118,8 +130,8 @@ def smoke(interactive):
                     print("Spawn to store initialization (ms):",
                           round((time.monotonic() - start) * 1000), flush=True)
                 if interactive:
-                    print(("Launch Alpha on the home page. Select Bravo (Cmd+1), open Quick "
-                           "and press Return. Switch to Alpha then Bravo without launching."
+                    print(("Launch Alpha on the home page. Select Bravo (Cmd+1), open Quick via the Workbench menu "
+                           "and press Return. Use Cmd+0 twice to return to Bravo without launching."
                            if not saved else "Verify Bravo is active and both launches appear.")
                           + " Quit this test instance with Cmd+Q.", flush=True)
                     if proc.wait(timeout=240):

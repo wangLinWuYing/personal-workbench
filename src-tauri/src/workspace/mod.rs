@@ -189,16 +189,21 @@ pub fn select_project(
     id: String,
     details: bool,
     board: Option<bool>,
-) -> Answer<()> {
+) -> Answer<Option<String>> {
     if !matches!(window.label(), "main" | "project" | "quick") {
         return Err("此窗口无法切换项目".into());
     }
-    {
+    let previous = {
         let state = app.state::<Workspace>();
         let mut store = state.store()?;
         store.ensure_current(window.label(), &id)?;
         store.select(&id)?;
-    }
+        if window.label() == "main" {
+            store.previous()?
+        } else {
+            None
+        }
+    };
     memory::check(&app, Some(&id));
     if window.label() == "main" {
         // The caller already knows the selected ID. Other windows still need
@@ -216,7 +221,7 @@ pub fn select_project(
         };
         app.emit_to("main", event, &id).map_err(error)?;
     }
-    Ok(())
+    Ok(previous)
 }
 
 fn execute(app: &AppHandle, job: &Job, source: &str) -> Answer<()> {

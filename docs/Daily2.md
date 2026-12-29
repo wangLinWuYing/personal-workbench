@@ -24,7 +24,7 @@
 
 ## 在 Mac 上复查
 
-先运行 `npm run dmg`，再执行 `python3 scripts/smoke_macos.py`。脚本使用新的绝对路径设置 `WORKBENCH_TEST_DIR`，移除子进程的内存模式变量，创建两个合成项目和两个三秒后自退的小应用。在两个独立进程间核对数据库完整性、活动项目和启动状态。默认检查会终止脚本自己的测试进程，时间只量至项目库初始化。
+复测 v0.9.0 时使用该版本提交中的代码及脚本。当前版本见[第三轮说明](Daily3.md)。先运行 `npm run dmg`，再执行 `python3 scripts/smoke_macos.py`。脚本使用新的绝对路径设置 `WORKBENCH_TEST_DIR`，移除子进程的内存模式变量，创建两个合成项目和两个三秒后自退的小应用。在两个独立进程间核对数据库完整性、活动项目和启动状态。默认检查会终止脚本自己的测试进程，时间只量至项目库初始化。
 
 执行 `python3 scripts/smoke_macos.py --interactive` 可以复查真实入口。只在显示 Desk Alpha 和 Desk Bravo 的测试窗口操作。
 
