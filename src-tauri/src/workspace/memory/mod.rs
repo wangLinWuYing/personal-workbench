@@ -39,6 +39,13 @@ pub(super) fn init(db: &Connection) -> Answer<()> {
             DELETE FROM memory_entries WHERE project=OLD.id AND kind!='note';
             UPDATE memory_entries SET archived=json_extract(OLD.document,'$.config.name') WHERE project=OLD.id;
         END;
+        -- Old v7 databases already have memory_archive. Invalidate edits made
+        -- from their pre-deletion project view without rewriting the archive.
+        CREATE TRIGGER IF NOT EXISTS memory_archive_revision AFTER UPDATE OF archived ON memory_entries
+        WHEN OLD.archived IS NULL AND NEW.archived IS NOT NULL
+        BEGIN
+            UPDATE memory_entries SET revision=revision+1 WHERE id=NEW.id;
+        END;
         CREATE TRIGGER IF NOT EXISTS memory_reset AFTER UPDATE OF root ON projects
         WHEN NEW.root<>OLD.root BEGIN DELETE FROM memory_state WHERE project=OLD.id; END;
     ").map_err(error)?;

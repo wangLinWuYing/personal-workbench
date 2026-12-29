@@ -183,7 +183,7 @@ fn edits_todos_filters_archival_and_delete_are_project_scoped() {
     assert_eq!(archived.detail, "周五上线");
     db.edit_memory(Edit::Delete {
         id: row.id,
-        revision: 3,
+        revision: archived.revision,
     })
     .unwrap();
     assert_eq!(db.timeline(all()).unwrap().total, 1);
@@ -544,4 +544,33 @@ fn dashboard_large_timeline() {
         assert_eq!(card.items.len(), timeline.items.len());
         assert_eq!(card.items[0].id, timeline.items[0].id);
     }
+}
+
+#[test]
+fn deleted_project_invalidates_stale_task_edits_but_archive_is_editable() {
+    let mut s = store();
+    let id = s.save(None, 0, draft(), false).unwrap();
+    s.edit_memory(note(&id)).unwrap();
+    let row = s
+        .timeline(all())
+        .unwrap()
+        .items
+        .into_iter()
+        .find(|r| r.kind == "note")
+        .unwrap();
+    s.remove(&id, 1).unwrap();
+    let toggle = |revision| Edit::Toggle {
+        id: row.id.clone(),
+        revision,
+    };
+    assert!(s.edit_memory(toggle(row.revision)).is_err());
+    let archived = s
+        .timeline(all())
+        .unwrap()
+        .items
+        .into_iter()
+        .find(|r| r.id == row.id)
+        .unwrap();
+    assert!(archived.archived.is_some() && !archived.done);
+    s.edit_memory(toggle(archived.revision)).unwrap();
 }

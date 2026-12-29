@@ -395,6 +395,148 @@ mod tests {
         (store, vault)
     }
     #[test]
+    fn v6_to_v7_restore_and_rollback_keep_resume_history_and_tasks_by_id() {
+        use crate::workspace::{
+            memory::Edit,
+            model::{Config, Mode, Target},
+        };
+        let start = std::time::Instant::now();
+        let dir = Temp::new();
+        let (mut s, _) = open(&dir.0).unwrap();
+        selected(&mut s);
+        let next = Target {
+            app: Some("/Applications/Second.app".into()),
+            ..Target::root()
+        };
+        let a = s
+            .save(
+                None,
+                0,
+                Config {
+                    mode: Mode::Follow,
+                    next: Some(next.clone()),
+                    ..draft()
+                },
+                false,
+            )
+            .unwrap();
+        let b = s
+            .save(
+                None,
+                0,
+                Config {
+                    name: "乙".into(),
+                    root: "/example/other".into(),
+                    ..draft()
+                },
+                false,
+            )
+            .unwrap();
+        for (project, detail) in [(&a, "甲的任务"), (&b, "乙的任务")] {
+            s.edit_with_reports(
+                Edit::Note {
+                    project: project.clone(),
+                    title: "待办".into(),
+                    detail: detail.into(),
+                },
+                None,
+            )
+            .unwrap();
+        }
+        // Use the old selection schema and the old archive trigger.
+        s.db.execute_batch("DROP TRIGGER memory_archive_revision; ALTER TABLE current_project DROP COLUMN previous; PRAGMA user_version=6;").unwrap();
+        drop(s);
+        let (mut s, vault) = open(&dir.0).unwrap();
+        assert_eq!(version(&s.db).unwrap(), 7);
+        assert_eq!(s.current_only().unwrap().active.as_ref(), Some(&b));
+        assert!(s.previous().unwrap().is_none());
+        let items = vault.items().unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(version(&vault.verified(&items[0].id).unwrap()).unwrap(), 6);
+        let mut config = s.get(&a).unwrap().config.clone();
+        config.name = "更名后".into();
+        s.save(Some(a.clone()), 1, config.clone(), false).unwrap();
+        let verify = |s: &Store| {
+            assert_eq!(s.current_only().unwrap().active.as_ref(), Some(&a));
+            assert_eq!(s.previous().unwrap().as_ref(), Some(&b));
+            let record = s.get(&a).unwrap();
+            assert_eq!(record.config.name, "更名后");
+            assert_eq!(record.resume().unwrap().1, vec![next.clone()]);
+            assert_eq!(
+                s.get(&b).unwrap().resume().unwrap().1,
+                draft().plans[0].targets
+            );
+            for (project, task, actions) in [(&a, "甲的任务", 1), (&b, "乙的任务", 0)] {
+                let result: (String, i64) = s.db.query_row(
+                    "SELECT max(CASE WHEN kind='note' AND done=0 THEN detail END),sum(kind='action') FROM memory_entries WHERE project=?1",
+                    [project], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+                assert_eq!(result, (task.into(), actions));
+            }
+            check(&s.db).unwrap();
+        };
+        verify(&s);
+        let snapshot = vault.snapshot(&s.db, "manual").unwrap();
+        s.remove(&a, 2).unwrap();
+        assert_eq!(s.current_only().unwrap().active.as_ref(), Some(&b));
+        assert!(s.previous().unwrap().is_none());
+        selected(&mut s);
+        config.next = None;
+        let fresh = s.save(None, 0, config, false).unwrap();
+        assert_ne!(fresh, a);
+        let verify_recreated = |s: &Store| {
+            assert!(s.get(&a).is_err());
+            assert_eq!(
+                s.get(&fresh).unwrap().resume().unwrap().1,
+                vec![Target::root()]
+            );
+            assert_eq!(s.current_only().unwrap().active.as_ref(), Some(&fresh));
+            assert_eq!(s.previous().unwrap().as_ref(), Some(&b));
+            assert_eq!(count(&s.db, "memory_entries"), 2);
+            let archived: (String, u64) = s.db.query_row(
+                "SELECT archived,revision FROM memory_entries WHERE project IS NULL AND detail='甲的任务'", [],
+                |r| Ok((r.get(0)?,r.get(1)?))).unwrap();
+            assert_eq!(archived, ("更名后".into(), 2));
+            let surviving: String =
+                s.db.query_row(
+                    "SELECT project FROM memory_entries WHERE detail='乙的任务'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(surviving, b);
+            check(&s.db).unwrap();
+        };
+        verify_recreated(&s);
+        vault.schedule(&s, &snapshot).unwrap();
+        drop(s);
+        let (s, vault) = open(&dir.0).unwrap();
+        verify(&s);
+        assert!(s.get(&fresh).is_err());
+        let rollback = vault
+            .items()
+            .unwrap()
+            .into_iter()
+            .find(|v| v.kind == "rollback")
+            .unwrap();
+        vault.schedule(&s, &rollback.id).unwrap();
+        drop(s);
+        let (s, vault) = open(&dir.0).unwrap();
+        verify_recreated(&s);
+        assert_eq!(
+            vault
+                .items()
+                .unwrap()
+                .iter()
+                .filter(|v| v.kind == "upgrade")
+                .count(),
+            1
+        );
+        eprintln!(
+            "v6 migration, snapshot, restore and rollback {:?}",
+            start.elapsed()
+        );
+    }
+    #[test]
     fn upgrade_once_and_restore_with_rollback_without_grants() {
         let dir = Temp::new();
         let (store, _) = sample(&dir.0);
