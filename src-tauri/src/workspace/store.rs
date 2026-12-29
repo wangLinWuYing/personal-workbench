@@ -293,8 +293,8 @@ impl Store {
         })
     }
 
-    pub fn ensure_current(&self, label: &str, key: &str) -> Answer<()> {
-        if label == "project" && self.active.as_deref() != Some(key) {
+    pub fn ensure_current(&self, label: &str, key: &str, require_current: bool) -> Answer<()> {
+        if (label == "project" || require_current) && self.active.as_deref() != Some(key) {
             return Err("当前项目已切换，请重试".into());
         }
         Ok(())
@@ -386,7 +386,7 @@ impl Store {
         if !action.allowed(source) {
             return Err("当前窗口没有这项权限".into());
         }
-        self.ensure_current(source, key)?;
+        self.ensure_current(source, key, false)?;
         let mut p = self.get(key)?.clone();
         if let Action::Cancel { run } = &action {
             let r = p

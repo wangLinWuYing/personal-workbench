@@ -107,13 +107,20 @@ export function Quick({
     }
   }, [])
   async function run(p: Summary, action?: Action, board = false) {
+    // A cached panel may receive Return before the fresh snapshot. Only the
+    // default current-project result depends on a still-current selection.
+    const requireCurrent =
+      !text &&
+      !selected &&
+      p.id === space.active &&
+      (scope === '全部' || scope === '项目')
     if (action) {
-      const message = await api.launch(p, action)
+      const message = await api.launch(p, action, requireCurrent)
       if (message) {
         tell(message)
         return refresh()
       }
-    } else await api.select(p, !board, board)
+    } else await api.select(p, !board, board, requireCurrent)
     await current.close()
   }
   const projects = [...space.projects].sort(

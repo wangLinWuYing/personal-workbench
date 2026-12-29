@@ -189,6 +189,7 @@ pub fn select_project(
     id: String,
     details: bool,
     board: Option<bool>,
+    require_current: Option<bool>,
 ) -> Answer<Option<String>> {
     if !matches!(window.label(), "main" | "project" | "quick") {
         return Err("此窗口无法切换项目".into());
@@ -196,7 +197,7 @@ pub fn select_project(
     let previous = {
         let state = app.state::<Workspace>();
         let mut store = state.store()?;
-        store.ensure_current(window.label(), &id)?;
+        store.ensure_current(window.label(), &id, require_current.unwrap_or(false))?;
         store.select(&id)?;
         if window.label() == "main" {
             store.previous()?
@@ -262,12 +263,18 @@ pub fn launch_project(
     id: String,
     revision: u64,
     action: Action,
+    require_current: Option<bool>,
 ) -> Answer<Option<String>> {
     let source = window.label().to_owned();
-    let start = app
-        .state::<Workspace>()
-        .store()?
-        .begin(&id, revision, &source, action)?;
+    let start = {
+        let state = app.state::<Workspace>();
+        let mut store = state.store()?;
+        // Check and launch under the same lock, before writing any job.
+        if require_current.unwrap_or(false) {
+            store.ensure_current(&source, &id, true)?;
+        }
+        store.begin(&id, revision, &source, action)?
+    };
     memory::check(&app, Some(&id));
     notify(&app);
     match start {

@@ -44,6 +44,14 @@ impl PanelLifetime {
             task.abort();
         }
     }
+    fn schedule(&self, delay: std::time::Duration, enqueue: impl FnOnce(u64) + Send + 'static) {
+        let ticket = self.advance();
+        let task = tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(delay).await;
+            enqueue(ticket);
+        });
+        self.arm(ticket, task);
+    }
     fn current(&self, ticket: u64) -> bool {
         self.pending.lock().unwrap_or_else(|e| e.into_inner()).0 == ticket
     }
@@ -374,22 +382,22 @@ fn main() {
                 if win.hide().is_ok() {
                     api.prevent_close();
                     let app = win.app_handle().clone();
-                    let ticket = app.state::<PanelLifetime>().advance();
                     let _ = win.emit_to("quick", "reset-panel", ());
-                    let task = tauri::async_runtime::spawn(async move {
-                        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
-                        let handle = app.clone();
-                        let _ = app.run_on_main_thread(move || {
-                            if handle.state::<PanelLifetime>().current(ticket) {
-                                if let Some(w) = handle.get_webview_window("quick") {
-                                    if matches!(w.is_visible(), Ok(false)) {
-                                        let _ = w.destroy();
+                    win.state::<PanelLifetime>().schedule(
+                        std::time::Duration::from_secs(30),
+                        move |ticket| {
+                            let handle = app.clone();
+                            let _ = app.run_on_main_thread(move || {
+                                if handle.state::<PanelLifetime>().current(ticket) {
+                                    if let Some(w) = handle.get_webview_window("quick") {
+                                        if matches!(w.is_visible(), Ok(false)) {
+                                            let _ = w.destroy();
+                                        }
                                     }
                                 }
-                            }
-                        });
-                    });
-                    win.state::<PanelLifetime>().arm(ticket, task);
+                            });
+                        },
+                    );
                 }
             }
             tauri::WindowEvent::DragDrop(event) if win.label() == "main" => match event {
@@ -477,4 +485,25 @@ fn repeated_panel_close_releases_tasks_and_rejects_late_callbacks() {
         Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
     );
     eprintln!("10,000 panel task cycles {:?}", start.elapsed());
+}
+
+#[test]
+fn panel_expiry_rechecks_the_ticket_after_dispatch_to_the_ui_queue() {
+    use std::{sync::mpsc, time::Duration};
+    let state = PanelLifetime::default();
+    let (tx, rx) = mpsc::channel();
+    let close = || {
+        let tx = tx.clone();
+        state.schedule(Duration::from_millis(5), move |ticket| {
+            tx.send(ticket).unwrap()
+        });
+    };
+    close();
+    let expired = rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    // Reopen after the sleeper fires, but before the UI dequeues its callback.
+    state.advance();
+    close();
+    let latest = rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert!(!state.current(expired));
+    assert!(state.current(latest));
 }

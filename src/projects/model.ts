@@ -141,13 +141,28 @@ export const api = {
     }),
   remove: (p: Project) =>
     invoke<void>('remove_project', { id: p.id, revision: p.revision }),
-  select: (p: Summary, details: boolean, board = false) =>
-    invoke<string | null>('select_project', { id: p.id, details, board }),
-  launch: (p: Summary, action: Action = { type: 'continue' }) =>
+  select: (
+    p: Summary,
+    details: boolean,
+    board = false,
+    requireCurrent = false,
+  ) =>
+    invoke<string | null>('select_project', {
+      id: p.id,
+      details,
+      board,
+      requireCurrent,
+    }),
+  launch: (
+    p: Summary,
+    action: Action = { type: 'continue' },
+    requireCurrent = false,
+  ) =>
     invoke<string | null>('launch_project', {
       id: p.id,
       revision: p.revision,
       action,
+      requireCurrent,
     }),
 }
 export const root = (): Target => ({ kind: 'root', path: '', app: null })

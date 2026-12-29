@@ -853,7 +853,7 @@ fn simultaneous_switches_and_late_launch_results_keep_the_pair_consistent_on_dis
                     s.select(key).unwrap();
                     assert_eq!(s.current_only().unwrap().active.as_ref(), Some(key));
                     assert_eq!(s.previous().unwrap().as_ref(), Some(previous));
-                    assert!(s.ensure_current("project", previous).is_err());
+                    assert!(s.ensure_current("project", previous, false).is_err());
                 }
             });
         }
@@ -874,4 +874,35 @@ fn simultaneous_switches_and_late_launch_results_keep_the_pair_consistent_on_dis
         s.get(&a).unwrap().last.as_ref().unwrap().target,
         open(EDITOR)
     );
+}
+
+#[test]
+fn stale_default_panel_result_cannot_continue_or_reselect_the_previous_project() {
+    let mut s = store();
+    let a = s.save(None, 0, draft(), false).unwrap();
+    let b = s
+        .save(
+            None,
+            0,
+            Config {
+                root: "/example/other".into(),
+                ..draft()
+            },
+            false,
+        )
+        .unwrap();
+    s.select(&a).unwrap();
+    let cached = s.overview(false).unwrap().active.unwrap();
+    s.select(&b).unwrap();
+    assert!(s.ensure_current("quick", &cached, true).is_err());
+    assert!(s.ensure_current("quick", &b, true).is_ok());
+    assert!(s.ensure_current("project", &cached, false).is_err());
+    assert!(s.get(&a).unwrap().run.is_none());
+    assert_eq!(s.current_only().unwrap().active, Some(b));
+    // Explicit selection by searching or using arrows still permits A.
+    s.ensure_current("quick", &cached, false).unwrap();
+    assert!(matches!(
+        s.begin(&cached, 1, "quick", Action::Continue {}),
+        Ok(Start::Work(_))
+    ));
 }
