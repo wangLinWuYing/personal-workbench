@@ -437,16 +437,19 @@ impl Center {
             .replace(started, items);
         Ok(())
     }
+    fn has_readers(app: &AppHandle) -> bool {
+        ["main", "quick", "service"].iter().any(|label| {
+            app.get_webview_window(label).is_some_and(|w| {
+                w.is_visible().unwrap_or(true) && !w.is_minimized().unwrap_or(false)
+            })
+        })
+    }
     fn wait_for_sample(app: &AppHandle) {
         use std::time::Duration;
         // Keep the gap below the trend discontinuity threshold (20 seconds).
         for _ in 0..3 {
             std::thread::sleep(Duration::from_secs(5));
-            if ["main", "quick", "service"].iter().any(|label| {
-                app.get_webview_window(label).is_some_and(|w| {
-                    w.is_visible().unwrap_or(true) && !w.is_minimized().unwrap_or(false)
-                })
-            }) {
+            if Self::has_readers(app) {
                 break;
             }
         }
@@ -468,7 +471,7 @@ impl Center {
         std::thread::spawn(move || loop {
             let service = app.state::<Center>();
             if let Ok(_guard) = service.serial.try_lock() {
-                if service.poll(&app.state::<Workspace>()).is_ok() {
+                if service.poll(&app.state::<Workspace>()).is_ok() && Self::has_readers(&app) {
                     Self::changed(&app);
                 }
             }

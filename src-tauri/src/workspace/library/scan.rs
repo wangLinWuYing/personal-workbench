@@ -159,7 +159,9 @@ impl Store {
         &mut self,
         source: &Source,
         scanned: Result<Vec<File>, String>,
+        scanner: &Scanner,
     ) -> Answer<()> {
+        scanner.check()?;
         let tx = self.db.transaction().map_err(error)?;
         let time = now();
         let files = match scanned {
@@ -169,6 +171,7 @@ impl Store {
                     params![source.id, problem],
                 )
                 .map_err(error)?;
+                scanner.check()?;
                 return tx.commit().map_err(error);
             }
             Ok(files) => files,
@@ -209,6 +212,7 @@ impl Store {
             drop(rows);
             drop(stmt);
             if unchanged && matched == files.len() {
+                scanner.check()?;
                 return tx.commit().map_err(error);
             }
         }
@@ -240,6 +244,7 @@ impl Store {
             let mut save=tx.prepare("INSERT INTO media_paths(source,path,identity,asset,bytes,modified) VALUES(?1,?2,?3,?4,?5,?6)").map_err(error)?;
             let mut seen = claimed;
             for file in files {
+                scanner.check()?;
                 let uid = by_file.entry(file.identity.clone()).or_insert_with(|| {
                     let uid = by_path
                         .get(&file.path)
@@ -262,6 +267,7 @@ impl Store {
             }
         }
         cleanup(&tx)?;
+        scanner.check()?;
         tx.commit().map_err(error)
     }
 }

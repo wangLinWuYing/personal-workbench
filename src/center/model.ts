@@ -1,3 +1,4 @@
+import { onResume } from '../resume'
 import { useState, useEffect, useMemo } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
@@ -92,7 +93,7 @@ function createRead(type: ReadType, id?: string) {
     error = '',
     version = 0
   async function read() {
-    if (document.hidden || !subscribers.size) return
+    if (!subscribers.size) return
     const current = ++version
     try {
       const next = await invoke('center_read', { query: { type, id } })
@@ -105,11 +106,15 @@ function createRead(type: ReadType, id?: string) {
     }
     for (const onData of subscribers) onData(value, error)
   }
-  const sub = listen('center-changed', read)
+  const visible = () => {
+    if (!document.hidden) void read()
+  }
+  const stop = onResume(read)
+  const sub = listen('center-changed', visible)
   void sub.then(read).catch((e) => {
     for (const onData of subscribers) onData(value, String(e))
   })
-  document.addEventListener('visibilitychange', read)
+  document.addEventListener('visibilitychange', visible)
   return {
     subscribe(onData: Subscriber) {
       subscribers.add(onData)
@@ -117,8 +122,9 @@ function createRead(type: ReadType, id?: string) {
       return () => {
         subscribers.delete(onData)
         if (subscribers.size) return
+        stop()
         reads.delete(type + (id || ''))
-        document.removeEventListener('visibilitychange', read)
+        document.removeEventListener('visibilitychange', visible)
         void sub.then((stop) => stop()).catch(() => {})
       }
     },

@@ -1,3 +1,4 @@
+import { onResume } from '../resume'
 import { listen } from '@tauri-apps/api/event'
 import { invoke } from '@tauri-apps/api/core'
 import { Image, AppWindow } from 'lucide-react'
@@ -95,11 +96,13 @@ export function Quick({
   }
   useEffect(() => {
     const focus = () => field.current?.focus()
+    const stop = onResume(focus)
     const clear = listen('reset-panel', reset)
     focus()
     window.addEventListener('focus', focus)
     return () => {
       window.removeEventListener('focus', focus)
+      stop()
       void clear.then((off) => off())
     }
   }, [])

@@ -1,3 +1,4 @@
+import { onResume } from '../resume'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { useEffect, useState } from 'react'
@@ -95,7 +96,7 @@ function useMemory<T>(
     let version = 0
     let alive = true
     async function refresh() {
-      if (!alive || document.hidden) return
+      if (!alive) return
       const ticket = ++version
       try {
         const view = await invoke<T>(command, JSON.parse(key))
@@ -109,9 +110,10 @@ function useMemory<T>(
       if (queued !== undefined || document.hidden) return
       queued = window.setTimeout(() => {
         queued = undefined
-        void refresh()
+        if (!document.hidden) void refresh()
       }, 60)
     }
+    const stop = onResume(refresh)
     document.addEventListener('visibilitychange', changed)
     const listeners = ['memory-changed', 'workbench-updated'].map((event) =>
       listen(event, changed),
@@ -123,6 +125,7 @@ function useMemory<T>(
       })
     return () => {
       alive = false
+      stop()
       window.clearTimeout(queued)
       document.removeEventListener('visibilitychange', changed)
       for (const l of listeners) void l.then((stop) => stop()).catch(() => {})

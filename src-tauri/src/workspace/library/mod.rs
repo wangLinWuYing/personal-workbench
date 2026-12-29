@@ -437,7 +437,7 @@ pub async fn media_change(window: WebviewWindow, app: AppHandle, change: Change)
             changed(&app);
             for source in sources {
                 let files = scanner.walk(&source.path)?;
-                ws.store()?.apply_scan(&source, files)?;
+                ws.store()?.apply_scan(&source, files, scanner)?;
                 changed(&app);
             }
             Ok(())

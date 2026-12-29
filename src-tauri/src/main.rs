@@ -19,15 +19,33 @@ use tauri::{
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 type Answer<T> = Result<T, String>;
-// The panel is only cached after first use. A later close supersedes older timers.
+// Keep just one eviction task. A callback already on the UI queue still
+// needs the generation check after the async task has been aborted.
 #[derive(Default)]
-struct PanelLifetime(std::sync::atomic::AtomicU64);
+struct PanelLifetime {
+    pending: Mutex<(u64, Option<tauri::async_runtime::JoinHandle<()>>)>,
+}
 impl PanelLifetime {
     fn advance(&self) -> u64 {
-        self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1
+        let mut state = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(task) = state.1.take() {
+            task.abort();
+        }
+        state.0 = state.0.wrapping_add(1);
+        state.0
+    }
+    fn arm(&self, ticket: u64, task: tauri::async_runtime::JoinHandle<()>) {
+        let mut state = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+        if state.0 == ticket {
+            if let Some(old) = state.1.replace(task) {
+                old.abort();
+            }
+        } else {
+            task.abort();
+        }
     }
     fn current(&self, ticket: u64) -> bool {
-        self.0.load(std::sync::atomic::Ordering::Relaxed) == ticket
+        self.pending.lock().unwrap_or_else(|e| e.into_inner()).0 == ticket
     }
 }
 struct Core {
@@ -124,6 +142,7 @@ fn present(app: &AppHandle, target: &str) -> Answer<bool> {
     }
     if let Some(w) = app.get_webview_window(target) {
         activate(&w).map_err(error)?;
+        let _ = w.emit_to(target, "workbench-resumed", ());
         return Ok(true);
     }
     let (title, width, height, top) = match target {
@@ -357,7 +376,7 @@ fn main() {
                     let app = win.app_handle().clone();
                     let ticket = app.state::<PanelLifetime>().advance();
                     let _ = win.emit_to("quick", "reset-panel", ());
-                    tauri::async_runtime::spawn(async move {
+                    let task = tauri::async_runtime::spawn(async move {
                         tokio::time::sleep(std::time::Duration::from_secs(30)).await;
                         let handle = app.clone();
                         let _ = app.run_on_main_thread(move || {
@@ -370,6 +389,7 @@ fn main() {
                             }
                         });
                     });
+                    win.state::<PanelLifetime>().arm(ticket, task);
                 }
             }
             tauri::WindowEvent::DragDrop(event) if win.label() == "main" => match event {
@@ -426,4 +446,35 @@ fn reopening_panel_invalidates_the_previous_eviction() {
     let second = state.advance();
     assert!(state.current(second));
     assert!(!state.current(first));
+}
+#[test]
+fn repeated_panel_close_releases_tasks_and_rejects_late_callbacks() {
+    let state = PanelLifetime::default();
+    let (tx, rx) = std::sync::mpsc::channel::<()>();
+    let start = std::time::Instant::now();
+    for i in 0..10_000 {
+        let close = state.advance();
+        let held = tx.clone();
+        let task = tauri::async_runtime::spawn(async move {
+            std::future::pending::<()>().await;
+            drop(held);
+        });
+        // Include the case where a reopen overtakes timer registration.
+        if i % 2 == 0 {
+            state.arm(close, task);
+            state.advance();
+        } else {
+            state.advance();
+            state.arm(close, task);
+        }
+        assert!(!state.current(close));
+        assert!(state.pending.lock().unwrap().1.is_none());
+    }
+    drop(tx);
+    // All 10,000 captured senders must be released before eviction time.
+    assert_eq!(
+        rx.recv_timeout(std::time::Duration::from_secs(5)),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+    );
+    eprintln!("10,000 panel task cycles {:?}", start.elapsed());
 }

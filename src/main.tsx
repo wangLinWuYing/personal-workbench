@@ -1,3 +1,4 @@
+import { presented } from './resume'
 import { createRoot } from 'react-dom/client'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
@@ -74,7 +75,11 @@ function App() {
   const [pendingOnly, setPendingOnly] = useState(false)
   const [scope, setScope] = useState<string | null>(null)
   const [preview, setPreview] = useState<string | null>(null)
-  const mediaTick = useMediaEvents(label === 'main', tell)
+  const {
+    tick: mediaTick,
+    paused,
+    toggle,
+  } = useMediaEvents(label === 'main', tell)
   const [toast, setToast] = useState('')
   const [editor, setEditor] = useState<EditorRequest | null>(null)
   const [drag, setDrag] = useState(false)
@@ -169,6 +174,12 @@ function App() {
       dirty = false
       if (started) void refresh()
     }
+    listeners.push(
+      listen('workbench-resumed', () => {
+        presented()
+        if (dirty) focus()
+      }),
+    )
     const visible = () => {
       if (dirty && !document.hidden) change()
     }
@@ -519,7 +530,7 @@ function App() {
             <Database size={14} />
             本机存储
           </span>
-          <small>日用版 · 0.10.0</small>
+          <small>日用版 · 0.10.1</small>
         </div>
       </aside>
       <main>
@@ -572,6 +583,8 @@ function App() {
             />
           ) : page === 'library' ? (
             <Library
+              paused={paused}
+              toggleScan={toggle}
               projects={space.projects}
               scope={space.projects.some((x) => x.id === scope) ? scope : null}
               setScope={setScope}
@@ -607,7 +620,7 @@ function App() {
                   ? '拖入窗口即可关联资源'
                   : page === 'privacy'
                     ? '仅使用独立样例数据'
-                    : '个人工作台 · 0.10.0'}
+                    : '个人工作台 · 0.10.1'}
           </span>
         </footer>
       </main>

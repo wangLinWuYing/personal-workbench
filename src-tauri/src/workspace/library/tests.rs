@@ -11,7 +11,7 @@ fn refresh(s: &mut Store) {
     let scanner = Scanner::default();
     for source in s.sources(false).unwrap() {
         let result = scanner.walk(&source.path).unwrap();
-        s.apply_scan(&source, result).unwrap();
+        s.apply_scan(&source, result, &scanner).unwrap();
     }
 }
 fn view(s: &Store, by: By) -> View {
@@ -384,4 +384,29 @@ fn dashboard_large_library() {
             assert_eq!(view.items[0].modified, if scoped { 200 } else { 299 });
         }
     }
+}
+
+#[test]
+fn cancellation_between_walk_and_write_preserves_index_and_allows_catchup() {
+    let tmp = Temp::new();
+    let mut s = store();
+    fs::write(tmp.0.join("one.txt"), "one").unwrap();
+    register(&mut s, &tmp.0);
+    refresh(&mut s);
+    let original = view(&s, By::Location).items[0].id.clone();
+    fs::write(tmp.0.join("two.txt"), "two").unwrap();
+    let scanner = Scanner::default();
+    let source = s.sources(false).unwrap().pop().unwrap();
+    let guard = scanner.begin().unwrap();
+    let scanned = scanner.walk(&source.path).unwrap();
+    scanner.cancel();
+    assert!(s.apply_scan(&source, scanned, &scanner).is_err());
+    drop(guard);
+    assert_eq!(view(&s, By::Location).matches, 1);
+    let _guard = scanner.begin().unwrap();
+    s.apply_scan(&source, scanner.walk(&source.path).unwrap(), &scanner)
+        .unwrap();
+    let after = view(&s, By::Location);
+    assert_eq!(after.matches, 2);
+    assert!(after.items.iter().any(|a| a.id == original));
 }

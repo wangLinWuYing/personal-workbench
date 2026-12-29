@@ -485,11 +485,22 @@ function Directories({ view, close }: { view: View; close: () => void }) {
 }
 
 type Props = Shared & {
+  paused: boolean
+  toggleScan: () => void
   scope: string | null
   setScope: (id: string | null) => void
   show: (id: string) => void
 }
-export function Library({ scope, setScope, projects, tick, a, show }: Props) {
+export function Library({
+  paused,
+  toggleScan,
+  scope,
+  setScope,
+  projects,
+  tick,
+  a,
+  show,
+}: Props) {
   const [by, setBy] = useState<By>('location')
   const [search, find] = useState('')
   const [group, select] = useState<string | null>(null)
@@ -560,6 +571,13 @@ export function Library({ scope, setScope, projects, tick, a, show }: Props) {
           ))}
         </select>
         <div className="grow" />
+        <button
+          className="link"
+          onClick={toggleScan}
+          title="仅暂停本次运行的自动扫描，当前扫描和手动刷新不受影响"
+        >
+          {paused ? '恢复并补扫' : '暂停自动扫描'}
+        </button>
         <button
           className="link"
           disabled={changing && !data.busy}

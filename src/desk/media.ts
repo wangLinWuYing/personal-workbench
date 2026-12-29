@@ -1,4 +1,6 @@
-import { useState, useEffect } from 'react'
+import { ScanSchedule } from './scanSchedule'
+import { onResume } from '../resume'
+import { useState, useEffect, useRef } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 
@@ -65,6 +67,8 @@ export function useMediaEvents(
   active: boolean,
   tell: (message: string) => void,
 ) {
+  const [paused, setPaused] = useState(false)
+  const toggle = useRef(() => {})
   const [tick, refresh] = useState(0)
   useEffect(() => {
     if (!active) return
@@ -80,34 +84,49 @@ export function useMediaEvents(
       }, 80)
     }
     const listenChange = listen('media-changed', update)
-    const scan = () =>
-      change({ type: 'scan' }).catch((e) => {
-        if (!String(e).includes('正在更新')) tell(String(e))
-      })
-    // Paint the existing index first. Merge bursts of scan notifications.
-    let due = performance.now() + 700
+    const schedule = new ScanSchedule(Date.now())
     let timer: number | undefined
-    const visibleScan = () => {
+    let live = true
+    const run = (presented = false) => {
       window.clearTimeout(timer)
-      if (document.hidden) return
-      if (dirty) update()
-      const now = performance.now()
-      if (now >= due) {
-        due = now + 60000
-        void scan()
-      }
-      timer = window.setTimeout(visibleScan, Math.min(60000, due - now))
+      if (presented && dirty) {
+        dirty = false
+        refresh((n) => n + 1)
+      } else if (dirty && !document.hidden) update()
+      const { scan, delay } = schedule.step(
+        Date.now(),
+        !document.hidden,
+        presented,
+      )
+      if (scan)
+        void change({ type: 'scan' })
+          .then(() => {
+            if (live && presented && document.hidden) refresh((n) => n + 1)
+          })
+          .catch((e) => {
+            if (live && !String(e).includes('正在更新')) tell(String(e))
+          })
+      if (delay !== undefined) timer = window.setTimeout(visibleScan, delay)
+    }
+    const visibleScan = () => run()
+    toggle.current = () => {
+      schedule.toggle(Date.now())
+      setPaused(schedule.paused)
+      run(true)
     }
     visibleScan()
+    const stop = onResume(() => run(true))
     document.addEventListener('visibilitychange', visibleScan)
     return () => {
+      live = false
+      stop()
       window.clearTimeout(queued)
       window.clearTimeout(timer)
       document.removeEventListener('visibilitychange', visibleScan)
       void listenChange.then((stop) => stop())
     }
   }, [active])
-  return tick
+  return { tick, paused, toggle: () => toggle.current() }
 }
 export function useMedia(query: Query, tick: number, enabled = true) {
   const key = JSON.stringify(query)
