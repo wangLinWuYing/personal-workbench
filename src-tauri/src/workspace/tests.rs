@@ -906,3 +906,64 @@ fn stale_default_panel_result_cannot_continue_or_reselect_the_previous_project()
         Ok(Start::Work(_))
     ));
 }
+#[test]
+fn renamed_follow_project_keeps_its_method_but_recreated_root_inherits_no_receipts() {
+    let tmp = Temp::new();
+    let ws = Workspace::new(Some(&tmp.0)).unwrap();
+    let mut s = ws.store().unwrap();
+    selected(&mut s);
+    let mut follow = Config {
+        mode: Mode::Follow,
+        ..draft()
+    };
+    let a = s.save(None, 0, follow.clone(), false).unwrap();
+    let b = s
+        .save(
+            None,
+            0,
+            Config {
+                root: "/example/other".into(),
+                ..follow.clone()
+            },
+            false,
+        )
+        .unwrap();
+    for (project, plan) in [(&a, "day"), (&b, "test")] {
+        let job = start(&mut s, project, Action::Plan { id: plan.into() });
+        while let Some(task) = s.next(&job).unwrap() {
+            s.finish(&job, &task, outcome(Status::Opened)).unwrap();
+        }
+    }
+    follow.name = "新名称".into();
+    let revision = s.get(&a).unwrap().revision;
+    s.save(Some(a.clone()), revision, follow.clone(), false)
+        .unwrap();
+    drop(s);
+    drop(ws);
+    let ws = Workspace::new(Some(&tmp.0)).unwrap();
+    let mut s = ws.store().unwrap();
+    let renamed = s.get(&a).unwrap();
+    assert_eq!(renamed.resume().unwrap().1, vec![open(EDITOR)]);
+    assert!(!renamed.receipts.is_empty());
+    let revision = renamed.revision;
+    s.remove(&a, revision).unwrap();
+    selected(&mut s);
+    let new_id = s.save(None, 0, follow, false).unwrap();
+    drop(s);
+    drop(ws);
+    let ws = Workspace::new(Some(&tmp.0)).unwrap();
+    let s = ws.store().unwrap();
+    let fresh = s.get(&new_id).unwrap();
+    assert_eq!(fresh.resume().unwrap().1, vec![Target::root()]);
+    assert!(fresh.run.is_none() && fresh.last.is_none() && fresh.receipts.is_empty());
+    assert_eq!(s.get(&b).unwrap().resume().unwrap().1, vec![open(OTHER)]);
+    assert_eq!(s.previous().unwrap(), Some(b.clone()));
+    let owners: Vec<String> =
+        s.db.prepare("SELECT DISTINCT project FROM memory_entries WHERE kind='action'")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+    assert_eq!(owners, vec![b]);
+}
