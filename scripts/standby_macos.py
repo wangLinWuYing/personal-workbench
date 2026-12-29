@@ -23,6 +23,8 @@ def observe(db, pid):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seconds", type=int, default=300)
+    parser.add_argument("--check-pause", action="store_true",
+                        help="Also verify pause, navigation and catch-up from the library")
     args = parser.parse_args()
     if args.seconds < 130:
         parser.error("Use at least 130 seconds to cover a complete reconciliation cycle.")
@@ -78,6 +80,22 @@ def main():
             if counts != [("Desk Alpha", 60, 60), ("Desk Bravo", 60, 60)] or final[1] != 2:
                 raise RuntimeError("Missing records or resume scan")
             print("PASS background reconciliation and resumed media scan")
+            if args.check_pause:
+                input("Pause automatic scans in Library, then press Enter here.\n")
+                paused = observe(db, proc.pid)
+                if paused[1] != 2 or paused[2]:
+                    raise RuntimeError("Expected two healthy files before pause")
+                (media / "paused.txt").write_text("added during pause")
+                print("Switch projects and return to Library. Checking after one scan period.", flush=True)
+                time.sleep(65)
+                if observe(db, proc.pid) != paused:
+                    raise RuntimeError("Automatic scan ran while paused")
+                input("Click resume in Library, then press Enter here.\n")
+                time.sleep(2)
+                resumed = observe(db, proc.pid)
+                if resumed[1] != 3 or resumed[2] or resumed[0] <= paused[0]:
+                    raise RuntimeError("Expected all three files after explicit catch-up")
+                print("PASS pause and explicit catch-up")
         finally:
             db.close()
             if proc.poll() is None:
