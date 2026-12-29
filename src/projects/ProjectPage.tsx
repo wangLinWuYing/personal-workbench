@@ -107,7 +107,10 @@ function ResumeButton({ p, a }: ViewProps) {
 }
 
 export function Banner({ p, a, home = false }: ViewProps & { home?: boolean }) {
-  const config = p.details.config
+  const { config, last } = p.details
+  const recent = last
+    ? '上次打开 · ' + when(last.at) + ' · ' + appName(last.target)
+    : ''
   return (
     <div className="banner project-banner">
       <div className="project-title">
@@ -116,15 +119,33 @@ export function Banner({ p, a, home = false }: ViewProps & { home?: boolean }) {
           <h1 className="truncate" title={p.name}>
             {p.name}
           </h1>
-          <small className="truncate" title={config.root}>
-            {config.root}
-          </small>
+          {home && recent && (
+            <small className="truncate" title={recent}>
+              {recent}
+            </small>
+          )}
+          {(!home || !recent) && (
+            <small className="truncate" title={config.root}>
+              {config.root}
+            </small>
+          )}
         </div>
         {home ? (
-          <button className="glass" onClick={() => a.switchTo(p)}>
-            项目详情
-            <ChevronRight size={13} />
-          </button>
+          <div className="banner-links">
+            <button
+              className="glass"
+              onClick={() => a.launch(p, { type: 'reveal' })}
+              disabled={p.busy}
+              title={config.root}
+              aria-label="打开主文件夹"
+            >
+              <Folder size={15} />
+            </button>
+            <button className="glass" onClick={() => a.switchTo(p)}>
+              项目详情
+              <ChevronRight size={13} />
+            </button>
+          </div>
         ) : (
           <button
             className="glass"

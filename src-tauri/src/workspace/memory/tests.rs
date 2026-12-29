@@ -385,3 +385,75 @@ fn consuming_next_records_launch_and_manual_confirmation_instead_of_settings() {
         assert!(s.get(&key).unwrap().config.next.is_none());
     }
 }
+#[test]
+fn pending_tasks_survive_restart_and_are_filtered_before_pagination() {
+    let data = Temp::new();
+    let dev = Temp::new();
+    let art = Temp::new();
+    let ws = Workspace::new(Some(&data.0)).unwrap();
+    let first = add(&ws, &dev.0);
+    let second = add(&ws, &art.0);
+    {
+        let store = ws.store().unwrap();
+        store.edit_memory(note(&first)).unwrap();
+        store
+            .db
+            .execute("UPDATE memory_entries SET observed=1", [])
+            .unwrap();
+        store.edit_memory(note(&second)).unwrap();
+        for _ in 0..6 {
+            action(&store.db, &first, "main", "待办", "非笔记").unwrap();
+        }
+    }
+    drop(ws);
+    let ws = Workspace::new(Some(&data.0)).unwrap();
+    let mut store = ws.store().unwrap();
+    let first_page = store
+        .timeline(Query {
+            limit: Some(3),
+            ..all()
+        })
+        .unwrap();
+    assert_eq!(first_page.pending, 2);
+    assert!(first_page.items.iter().all(|x| x.kind == "action"));
+    let tasks = |done| Query {
+        todo_done: Some(done),
+        ..all()
+    };
+    let page = store
+        .timeline(Query {
+            limit: Some(1),
+            offset: Some(1),
+            ..tasks(false)
+        })
+        .unwrap();
+    assert_eq!(page.total, 2);
+    assert_eq!(page.items[0].project.as_ref(), Some(&first));
+    let scoped = store
+        .timeline(Query {
+            project: Some(first.clone()),
+            search: Some("会议".into()),
+            ..tasks(false)
+        })
+        .unwrap();
+    assert_eq!((scoped.pending, scoped.total), (1, 1));
+    let task = &scoped.items[0];
+    store
+        .edit_memory(Edit::Toggle {
+            id: task.id.clone(),
+            revision: task.revision,
+        })
+        .unwrap();
+    assert_eq!(store.timeline(tasks(true)).unwrap().total, 1);
+    let open = store.timeline(tasks(false)).unwrap();
+    assert_eq!((open.pending, open.total), (1, 1));
+    store.remove(&second, 1).unwrap();
+    let open = store.timeline(tasks(false)).unwrap();
+    assert_eq!((open.pending, open.total), (0, 0));
+    assert!(store
+        .timeline(all())
+        .unwrap()
+        .items
+        .iter()
+        .any(|x| x.archived.is_some()));
+}

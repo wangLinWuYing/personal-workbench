@@ -450,7 +450,7 @@ fn second_writer_is_rejected_and_ownership_is_released() {
     let store = Workspace::new(Some(&dir.0)).unwrap();
     assert!(Workspace::new(Some(&dir.0)).is_err());
     drop(store);
-    assert!(Workspace::new(Some(&dir.0)).is_ok());
+    Workspace::new(Some(&dir.0)).unwrap();
 }
 
 #[test]
@@ -715,4 +715,18 @@ fn restart_resumes_each_project_from_its_own_entry_and_plan() {
             s.finish(&job, &task, outcome(Status::Opened)).unwrap();
         }
     }
+}
+#[cfg(unix)]
+#[test]
+fn inherited_descriptor_does_not_delay_reopening_workspace() {
+    let dir = Temp::new();
+    let ws = Workspace::new(Some(&dir.0)).unwrap();
+    // Simulate the duplicate descriptor held between fork and exec.
+    let inherited = ws._lock.as_ref().unwrap().0.try_clone().unwrap();
+    assert!(Workspace::new(Some(&dir.0)).is_err());
+    drop(ws);
+    let reopened = Workspace::new(Some(&dir.0)).unwrap();
+    drop(inherited);
+    assert!(Workspace::new(Some(&dir.0)).is_err());
+    drop(reopened);
 }

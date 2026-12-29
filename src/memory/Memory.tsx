@@ -33,47 +33,121 @@ const icons = {
   action: Rocket,
   note: NotebookPen,
 }
-export function MemoryCard({ a, projects, scope }: Props) {
-  const { view, error } = useTimeline({ project: scope, limit: 3 })
+function useRecord({ projects, a }: Props) {
   const [row, open] = useState<Entry>()
+  const [toggle, setToggle] = useState(false)
+  const [checking, setChecking] = useState(false)
+  async function change(x: Entry) {
+    if (checking) return
+    setChecking(true)
+    try {
+      const affected = await send<Impact[]>('impact', { id: x.id })
+      if (affected.length) {
+        setToggle(true)
+        open(x)
+      } else {
+        await edit({ type: 'toggle', id: x.id, revision: x.revision })
+      }
+    } catch (e) {
+      a.tell(String(e))
+    } finally {
+      setChecking(false)
+    }
+  }
+  const checkbox = (x: Entry) => (
+    <input
+      aria-label={x.done ? '恢复待办' : '完成待办'}
+      type="checkbox"
+      checked={x.done}
+      disabled={checking}
+      onChange={() => void change(x)}
+    />
+  )
+  const dialog = row && (
+    <Detail
+      projects={projects}
+      row={row}
+      toggle={toggle}
+      close={() => {
+        open(undefined)
+        setToggle(false)
+      }}
+    />
+  )
+  return { open, checkbox, dialog }
+}
+
+export function MemoryCard({ a, projects, scope }: Props) {
+  const [tasks, choose] = useState(false)
+  const { view, error } = useTimeline({
+    project: scope,
+    limit: 3,
+    todoDone: tasks ? false : undefined,
+  })
+  const { open, checkbox, dialog } = useRecord({ projects, a, scope })
   return (
     <Card
-      title="工作记忆"
+      title={
+        tasks ? '未完成待办' + (view ? ' · ' + view.total : '') : '工作记忆'
+      }
       extra={
-        <button className="link" onClick={() => a.memory(scope)}>
-          时间线
-          <ChevronRight size={13} />
-        </button>
+        <div className="memo-line memory-switch">
+          <button
+            className="todo-tab"
+            onClick={() => choose(!tasks)}
+            title={tasks ? '切回最近记录' : '仅看未完成待办'}
+          >
+            {tasks ? '最近记录' : '待办'}
+            {!tasks && <b>{view?.pending ?? '–'}</b>}
+          </button>
+          <button className="link" onClick={() => a.memory(scope, tasks)}>
+            {tasks ? '全部待办' : '时间线'}
+            <ChevronRight size={13} />
+          </button>
+        </div>
       }
     >
       <div className="memory-list">
         {view?.items.length ? (
           view.items.map((x) => (
-            <button key={x.id} onClick={() => open(x)}>
-              <span className="grow">
-                <b className="truncate">
-                  {scope ? '' : projectName(x, projects) + ' · '}
-                  {x.done ? '已完成' : x.title}
-                </b>
-                <small className="truncate">
-                  {sources[x.source]} · {x.detail}
-                </small>
-              </span>
-              <small>{when(x.observed)}</small>
-            </button>
+            <div key={x.id} className="memory-entry">
+              {tasks && checkbox(x)}
+              <button className="grow" onClick={() => open(x)}>
+                <span className="grow">
+                  <b className="truncate" title={x.detail}>
+                    {tasks ? (
+                      x.detail
+                    ) : (
+                      <>
+                        {scope ? '' : projectName(x, projects) + ' · '}
+                        {x.done ? '已完成' : x.title}
+                      </>
+                    )}
+                  </b>
+                  <small className="truncate">
+                    {tasks
+                      ? scope
+                        ? '待办'
+                        : projectName(x, projects)
+                      : sources[x.source] + ' · ' + x.detail}
+                  </small>
+                </span>
+                <small>{when(x.observed)}</small>
+              </button>
+            </div>
           ))
         ) : (
           <p>
             {error ??
-              (view
-                ? '项目文件变化、启动结果和手动笔记会出现在这里。'
-                : '正在读取…')}
+              (!view
+                ? '正在读取…'
+                : tasks
+                  ? '当前没有未完成的待办。'
+                  : '项目文件变化、启动结果和手动笔记会出现在这里。')}
           </p>
         )}
       </div>
-      {row && (
-        <Detail projects={projects} row={row} close={() => open(undefined)} />
-      )}
+      {dialog}
     </Card>
   )
 }
@@ -155,9 +229,13 @@ export function MemoryPage({
   scope,
   setScope,
   active,
-}: Props & { setScope: (p: string | null) => void; active?: string }) {
-  const [row, open] = useState<Entry>()
-  const [toggle, setToggle] = useState(false)
+  pendingOnly,
+}: Props & {
+  pendingOnly: boolean
+  setScope: (p: string | null) => void
+  active?: string
+}) {
+  const { open, checkbox, dialog } = useRecord({ projects, a, scope })
   const [days, range] = useState(0)
   const [date, pickDate] = useState(() =>
     new Date().toLocaleDateString('sv-SE'),
@@ -165,7 +243,7 @@ export function MemoryPage({
   const start = new Date(date + 'T00:00:00')
   const end = new Date(start)
   end.setDate(end.getDate() + 1)
-  const [filter, choose] = useState('')
+  const [filter, choose] = useState(pendingOnly ? 'pending' : '')
   const [text, type] = useState('')
   const [search, find] = useState('')
   const [busy, checking] = useState(false)
@@ -182,7 +260,9 @@ export function MemoryPage({
     project: scope,
     limit: size,
     offset,
-    kind: filter === 'catchup' ? null : filter || null,
+    kind: filter in kinds ? filter : null,
+    todoDone:
+      filter === 'pending' ? false : filter === 'done' ? true : undefined,
     source: filter === 'catchup' ? filter : null,
     search,
     from:
@@ -282,6 +362,8 @@ export function MemoryPage({
               }}
             >
               <option value="">全部类型</option>
+              <option value="pending">未完成待办</option>
+              <option value="done">已完成待办</option>
               {Object.entries(kinds).map(([k, v]) => (
                 <option key={k} value={k}>
                   {v}
@@ -344,27 +426,7 @@ export function MemoryPage({
                   )}
                   <div className={'memo-item ' + x.kind}>
                     {todo ? (
-                      <input
-                        aria-label={x.done ? '恢复待办' : '完成待办'}
-                        type="checkbox"
-                        checked={x.done}
-                        onChange={() =>
-                          void send<Impact[]>('impact', { id: x.id })
-                            .then((affected) => {
-                              if (affected.length) {
-                                setToggle(true)
-                                open(x)
-                                return
-                              }
-                              return edit({
-                                type: 'toggle',
-                                id: x.id,
-                                revision: x.revision,
-                              })
-                            })
-                            .catch((e) => a.tell(String(e)))
-                        }
-                      />
+                      checkbox(x)
                     ) : (
                       <span>
                         <Icon size={16} />
@@ -434,8 +496,10 @@ export function MemoryPage({
                 projects={projects}
                 active={active}
                 scope={scope}
-                saved={() => {
+                saved={(title) => {
                   reset()
+                  if (filter === 'pending' && title === '待办')
+                    choose('pending')
                   a.tell('已保存到本机')
                 }}
               />
@@ -454,17 +518,7 @@ export function MemoryPage({
           )}
         </div>
       </div>
-      {row && (
-        <Detail
-          projects={projects}
-          row={row}
-          toggle={toggle}
-          close={() => {
-            open(undefined)
-            setToggle(false)
-          }}
-        />
-      )}
+      {dialog}
     </>
   )
 }

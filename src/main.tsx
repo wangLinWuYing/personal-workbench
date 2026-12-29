@@ -45,6 +45,7 @@ import './desk/desk.css'
 import { Center } from './center/Center'
 import { ServiceWidget, AlertCount } from './center/Widgets'
 import './center/center.css'
+import { DraftProvider, QuickNote } from './memory/Notes'
 import { MemoryPage } from './memory/Memory'
 import './memory/memory.css'
 import { Reports } from './reports/Reports'
@@ -61,6 +62,7 @@ const utilityPages = [
 function App() {
   const [data, setData] = useState<Snapshot>()
   const [page, setPage] = useState<Page>('home')
+  const [pendingOnly, setPendingOnly] = useState(false)
   const [scope, setScope] = useState<string | null>(null)
   const [preview, setPreview] = useState<string | null>(null)
   const mediaTick = useMediaEvents(label === 'main', tell)
@@ -215,7 +217,8 @@ function App() {
       setScope(project)
       navigate('reports')
     },
-    memory(project) {
+    memory(project, pending = false) {
+      setPendingOnly(pending)
       setScope(project)
       navigate('memory')
     },
@@ -269,7 +272,7 @@ function App() {
   latestDrop.current = ({ items, errors }) => {
     setDrag(false)
     if (errors.length) tell(errors[0])
-    if (!items.length) return
+    if (!items.length || document.querySelector('.note-dialog[open]')) return
     if (editor) {
       dropEditor.current?.(items)
       return
@@ -324,7 +327,7 @@ function App() {
                 : utilityPages.find((v) => v[0] === page)?.[1]
   const projectWidget = data.windows.includes('project')
   const adding = () => actions.edit({ tab: 'info' })
-  return (
+  const shell = (
     <div className={'shell ' + (drag ? 'dragging' : '')}>
       <aside>
         <div data-tauri-drag-region className="side-drag" />
@@ -415,7 +418,7 @@ function App() {
             <Database size={14} />
             本机存储
           </span>
-          <small>M6 · 本机试用</small>
+          <small>日用版 · 0.8.0</small>
         </div>
       </aside>
       <main>
@@ -424,6 +427,16 @@ function App() {
             {title}
           </h1>
           <div className="buttons">
+            {p && (
+              <QuickNote
+                projects={space.projects}
+                active={
+                  (['memory', 'library', 'reports'].includes(page) && scope) ||
+                  p.id
+                }
+                tell={tell}
+              />
+            )}
             <button className="widget-button" onClick={() => show('project')}>
               <PanelTop size={15} />
               {projectWidget ? '显示浮窗' : '项目浮窗'}
@@ -444,6 +457,8 @@ function App() {
             <Reports a={actions} projects={space.projects} scope={scope} />
           ) : page === 'memory' ? (
             <MemoryPage
+              key={pendingOnly ? 'pending' : 'timeline'}
+              pendingOnly={pendingOnly}
               a={actions}
               projects={space.projects}
               scope={space.projects.some((x) => x.id === scope) ? scope : null}
@@ -487,7 +502,7 @@ function App() {
                   ? '拖入窗口即可关联资源'
                   : page === 'privacy'
                     ? '仅使用独立样例数据'
-                    : '个人工作台 · 0.7.0'}
+                    : '个人工作台 · 0.8.0'}
           </span>
         </footer>
       </main>
@@ -524,5 +539,6 @@ function App() {
       {notification}
     </div>
   )
+  return <DraftProvider projects={space.projects}>{shell}</DraftProvider>
 }
 createRoot(document.getElementById('root')!).render(<App />)

@@ -1,5 +1,12 @@
 import { send, type Impact } from '../reports/model'
-import { useEffect, useState } from 'react'
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { PencilLine, Trash2 } from 'lucide-react'
 import { Card } from '../ui'
 import { Modal } from '../desk/Assets'
@@ -35,11 +42,13 @@ export function ProjectSelect({
   projects,
   select,
   all = false,
+  drafts,
 }: {
   value: string
   projects: Project[]
   select: (id: string) => void
   all?: boolean
+  drafts?: Drafts
 }) {
   return (
     <select
@@ -52,6 +61,7 @@ export function ProjectSelect({
       {projects.map((x) => (
         <option key={x.id} value={x.id}>
           {x.name}
+          {drafts?.[x.id]?.detail.trim() ? ' · 草稿' : ''}
         </option>
       ))}
     </select>
@@ -59,89 +69,207 @@ export function ProjectSelect({
 }
 
 type Draft = { title: string; detail: string }
+type Drafts = Record<string, Draft>
+function useDrafts() {
+  const [drafts, set] = useState<Drafts>({})
+  const [saving, setSaving] = useState(false)
+  return { drafts, set, saving, setSaving }
+}
+const DraftContext = createContext<ReturnType<typeof useDrafts> | null>(null)
+// Drafts stay in the main webview. They never enter SQLite or a report until saved.
+export function DraftProvider({
+  children,
+  projects,
+}: {
+  children: ReactNode
+  projects: Project[]
+}) {
+  const state = useDrafts()
+  const { drafts, set } = state
+  useEffect(() => {
+    const live = new Set(projects.map((p) => p.id))
+    if (Object.keys(drafts).some((id) => !live.has(id))) {
+      set((prev) =>
+        Object.fromEntries(Object.entries(prev).filter(([id]) => live.has(id))),
+      )
+    }
+  }, [projects, drafts, set])
+  return <DraftContext.Provider value={state}>{children}</DraftContext.Provider>
+}
+
+type ComposerProps = {
+  projects: Project[]
+  scope: string | null
+  active?: string
+  saved: (title: string) => void
+  popup?: boolean
+}
+export function QuickNote({
+  projects,
+  active,
+  tell,
+}: {
+  projects: Project[]
+  active?: string
+  tell: (message: string) => void
+}) {
+  const [visible, show] = useState(false)
+  const { saving, drafts } = useContext(DraftContext)!
+  const hasDraft = Object.values(drafts).some((d) => d.detail.trim())
+  const button = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    function shortcut(e: KeyboardEvent) {
+      if (
+        e.code !== 'KeyN' ||
+        !(e.metaKey || e.ctrlKey) ||
+        e.altKey ||
+        e.shiftKey ||
+        e.isComposing ||
+        e.defaultPrevented ||
+        document.querySelector('dialog[open]')
+      )
+        return
+      e.preventDefault()
+      if (!e.repeat) button.current?.click()
+    }
+    window.addEventListener('keydown', shortcut)
+    return () => window.removeEventListener('keydown', shortcut)
+  }, [])
+  return (
+    <>
+      <button
+        ref={button}
+        className="note-trigger"
+        title="快速笔记 · ⌘ / Ctrl + N"
+        onClick={() => {
+          const field = document.querySelector<HTMLTextAreaElement>(
+            '.memo-compose textarea',
+          )
+          if (field) field.focus()
+          else show(true)
+        }}
+      >
+        <PencilLine size={15} />
+        记一笔{hasDraft && <i aria-label="有未保存的草稿" />}
+      </button>
+      {visible && (
+        <Modal
+          title="快速笔记"
+          style="note-dialog"
+          close={() => {
+            if (!saving) show(false)
+          }}
+        >
+          <Composer
+            projects={projects}
+            active={active}
+            scope={null}
+            popup
+            saved={(title) => {
+              show(false)
+              tell(title + '已保存到本机')
+            }}
+          />
+        </Modal>
+      )}
+    </>
+  )
+}
+
 export function Composer({
   projects,
   scope,
   active,
   saved,
-}: {
-  projects: Project[]
-  scope: string | null
-  active?: string
-  saved: () => void
-}) {
+  popup,
+}: ComposerProps) {
   const [selected, select] = useState(active)
   const project =
     scope ?? projects.find((x) => x.id === selected)?.id ?? projects[0].id
-  const [drafts, set] = useState<Record<string, Draft>>({})
+  const { drafts, set, saving: busy, setSaving } = useContext(DraftContext)!
   const { title, detail } = drafts[project] ?? { title: '笔记', detail: '' }
+  const field = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    if (!popup) return
+    // The parent dialog calls showModal after the child effects run.
+    const frame = requestAnimationFrame(() => field.current?.focus())
+    return () => cancelAnimationFrame(frame)
+  }, [popup])
   function update(draft: Draft) {
     set((all) => ({ ...all, [project]: draft }))
   }
-  const [busy, working] = useState(false)
   const [error, warn] = useState('')
+  useEffect(() => warn(''), [project])
   async function save() {
     if (busy || !detail.trim()) return
-    working(true)
+    setSaving(true)
     warn('')
     try {
       await edit({ type: 'note', title, detail, project })
       update({ title, detail: '' })
-      saved()
+      saved(title)
     } catch (e) {
       warn(String(e))
     } finally {
-      working(false)
+      setSaving(false)
     }
   }
-  return (
+  const form = (
+    <fieldset disabled={busy}>
+      {scope ? (
+        <b className="truncate">{projects.find((x) => x.id === scope)?.name}</b>
+      ) : (
+        <ProjectSelect
+          projects={projects}
+          value={project}
+          select={select}
+          drafts={drafts}
+        />
+      )}
+      <Categories value={title} change={(title) => update({ title, detail })} />
+      <textarea
+        ref={field}
+        value={detail}
+        aria-label="笔记内容"
+        maxLength={12000}
+        placeholder={hints[categories.indexOf(title)]}
+        onChange={(e) => update({ title, detail: e.target.value })}
+        onKeyDown={(e) => {
+          if (
+            (e.metaKey || e.ctrlKey) &&
+            e.key === 'Enter' &&
+            !e.nativeEvent.isComposing
+          ) {
+            e.preventDefault()
+            void save()
+          }
+        }}
+      />
+      {error && <small role="alert">{error}</small>}
+      <div className="memo-line">
+        <small className="grow">
+          {detail ? '草稿保留至退出' : '⌘ / Ctrl + Enter'}
+        </small>
+        <button
+          className="primary"
+          disabled={!detail.trim()}
+          title="⌘ / Ctrl + Enter"
+          onClick={save}
+        >
+          {busy ? '保存中…' : '保存' + title}
+        </button>
+      </div>
+    </fieldset>
+  )
+  return popup ? (
+    <div className="sheet-body memo-compose">{form}</div>
+  ) : (
     <Card
       title="快速笔记"
       style="memo-compose"
       extra={<PencilLine size={16} />}
     >
-      <fieldset disabled={busy}>
-        {scope ? (
-          <b className="truncate">
-            {projects.find((x) => x.id === scope)?.name}
-          </b>
-        ) : (
-          <ProjectSelect projects={projects} value={project} select={select} />
-        )}
-        <Categories
-          value={title}
-          change={(title) => update({ title, detail })}
-        />
-        <textarea
-          value={detail}
-          aria-label="笔记内容"
-          maxLength={12000}
-          placeholder={hints[categories.indexOf(title)]}
-          onChange={(e) => update({ title, detail: e.target.value })}
-          onKeyDown={(e) => {
-            if (
-              (e.metaKey || e.ctrlKey) &&
-              e.key === 'Enter' &&
-              !e.nativeEvent.isComposing
-            ) {
-              e.preventDefault()
-              void save()
-            }
-          }}
-        />
-        {error && <small role="alert">{error}</small>}
-        <div className="memo-line">
-          <small className="grow">仅存本机</small>
-          <button
-            className="primary"
-            disabled={!detail.trim()}
-            title="⌘ / Ctrl + Enter"
-            onClick={save}
-          >
-            {busy ? '保存中…' : '保存' + title}
-          </button>
-        </div>
-      </fieldset>
+      {form}
     </Card>
   )
 }

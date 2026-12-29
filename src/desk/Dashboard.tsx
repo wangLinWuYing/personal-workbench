@@ -32,6 +32,7 @@ import {
   api,
   description,
   progress,
+  when,
   type Actions,
   type Project,
 } from '../projects/model'
@@ -369,7 +370,7 @@ export function Dashboard({ p, projects, a, scoped, show, tick }: Props) {
       return true
     })
   const create = () => a.edit({ tab: 'info' })
-  function render(t: Tile) {
+  function render(t: Tile, fullWidth: boolean) {
     const title = modules[t.kind]
     switch (t.kind) {
       case 'recent':
@@ -392,9 +393,26 @@ export function Dashboard({ p, projects, a, scoped, show, tick }: Props) {
                   <ProjectMark p={item} />
                   <div className="grow">
                     <b className="truncate">{item.name}</b>
-                    <small className="truncate">{description(item)}</small>
+                    <small className="truncate" title={description(item)}>
+                      {description(item)}
+                    </small>
                   </div>
                 </button>
+                <small
+                  className={
+                    'recent-time' +
+                    (item.failed || item.unknown ? ' needs-review' : '')
+                  }
+                  title={progress(item)}
+                >
+                  {item.failed
+                    ? '未完成'
+                    : item.unknown
+                      ? '待确认'
+                      : item.at
+                        ? when(item.at)
+                        : '未启动'}
+                </small>
                 <button
                   className="link"
                   disabled={item.busy}
@@ -417,6 +435,7 @@ export function Dashboard({ p, projects, a, scoped, show, tick }: Props) {
         return (
           <Card
             title={project ? '项目应用' : title}
+            style={apps.length || favorites.length ? 'has-launchers' : ''}
             extra={
               <button
                 className="link"
@@ -474,7 +493,7 @@ export function Dashboard({ p, projects, a, scoped, show, tick }: Props) {
             {view?.items.length ? (
               <Gallery
                 compact
-                items={view.items.slice(0, t.wide ? 6 : 3)}
+                items={view.items.slice(0, fullWidth ? 6 : 3)}
                 show={show}
               />
             ) : (
@@ -612,7 +631,7 @@ export function Dashboard({ p, projects, a, scoped, show, tick }: Props) {
           <div key={row[0].kind} className="desk-row">
             {row.map((t) => (
               <div className={'desk-cell ' + t.kind} key={t.kind}>
-                {render(t)}
+                {render(t, row.length === 1)}
               </div>
             ))}
           </div>

@@ -71,7 +71,7 @@ header h1.truncate {
 .desk-grid,
 .layout-preview {
   display: grid;
-  gap: 14px;
+  gap: 11px;
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
 }
@@ -104,7 +104,7 @@ header h1.truncate {
   font-size: 11px;
 }
 .compact-project + .compact-project,
-.memory-list button + button {
+.memory-entry + .memory-entry {
   border-top: 1px solid #eef0f6;
 }
 .compact-project .link {
@@ -694,5 +694,110 @@ header h1.truncate {
   }
   .launch-strip {
     gap: 8px;
+  }
+}
+.banner-links {
+  margin-left: auto;
+  align-self: flex-start;
+  display: flex;
+  gap: 7px;
+}
+.banner-links .glass:first-child {
+  padding: 8px 10px;
+}
+.compact-project .recent-time {
+  flex: none;
+  font-size: 11px;
+  color: var(--muted);
+}
+.compact-project .needs-review {
+  color: #a55b24;
+}
+@media (max-width: 970px) {
+  .compact-project .recent-time:not(.needs-review) {
+    display: none;
+  }
+}
+/* Keep the full-width app shelf on one line. Paired cards retain the icon grid. */
+.apps:only-child .has-launchers {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 13px;
+  padding-block: 7px;
+}
+.apps:only-child .has-launchers .between {
+  display: contents;
+}
+.apps:only-child .has-launchers .link {
+  grid-column: 3;
+  grid-row: 1;
+}
+.apps:only-child .launch-strip {
+  grid-column: 2;
+  grid-row: 1;
+  padding: 2px;
+  gap: 5px;
+}
+.apps:only-child .launcher {
+  flex-direction: row;
+  padding: 5px;
+  flex: 0 1 auto;
+  min-width: 83px;
+  width: auto;
+  max-width: 138px;
+  font-size: 12px;
+}
+.apps:only-child .launcher img,
+.apps:only-child .launcher .icon {
+  width: 32px;
+  height: 32px;
+  flex: none;
+}
+.apps:only-child .launcher .truncate {
+  min-width: 0;
+}
+main:has(.desk-grid) > header {
+  height: 62px;
+}
+.content:has(> .desk-grid) {
+  gap: 11px;
+}
+.content:has(> .desk-grid) + footer {
+  padding-block: 9px;
+}
+.content:has(> .desk-grid) .project-banner {
+  height: 138px;
+  padding: 17px 21px;
+}
+.desk-grid .desk-cell:not(.apps) > .card {
+  padding-block: 10px 9px;
+}
+.desk-grid .memory-list button {
+  padding-block: 4px;
+}
+.desk-grid .vitals {
+  padding-block: 8px;
+}
+.desk-grid .mini-row {
+  min-height: 30px;
+}
+@media (max-width: 970px) {
+  .apps:only-child .has-launchers {
+    gap: 8px;
+  }
+  .apps:only-child .launcher {
+    min-width: 75px;
+    max-width: 118px;
+    gap: 3px;
+    padding-inline: 2px;
+  }
+  .apps:only-child .launch-strip {
+    gap: 2px;
+  }
+  .apps:only-child .launcher img,
+  .apps:only-child .launcher .icon {
+    width: 28px;
+    height: 28px;
   }
 }

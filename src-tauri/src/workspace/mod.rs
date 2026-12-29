@@ -25,12 +25,21 @@ pub use store::Overview;
 use store::{Job, Start, Store};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
+// Close the store first, then explicitly release the lock. A concurrent
+// fork can briefly keep the file description alive after we close our handle.
+struct WorkspaceLock(File);
+impl Drop for WorkspaceLock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
 pub struct Workspace {
     state: Mutex<Store>,
     scanner: library::Scanner,
     // Serialize only native dispatch, never hold the database lock while waiting for an app.
     launcher: Mutex<()>,
-    _lock: Option<File>,
+    _lock: Option<WorkspaceLock>,
     backups: Option<backups::Vault>,
 }
 
@@ -46,6 +55,7 @@ impl Workspace {
                 .map_err(error)?;
             lock.try_lock()
                 .map_err(|_| "此数据目录已在另一个工作台中打开")?;
+            let lock = WorkspaceLock(lock);
             let (store, vault) = backups::open(root)?;
             (store, Some(lock), Some(vault))
         } else {

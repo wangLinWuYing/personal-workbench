@@ -304,3 +304,50 @@
   border-radius: 7px;
   border: 1px solid var(--line);
 }
+.note-trigger i {
+  background: var(--accent);
+  border-radius: 50%;
+  width: 6px;
+  height: 6px;
+}
+.note-dialog[open] {
+  width: min(470px, 88vw);
+}
+.note-dialog .memo-compose fieldset {
+  margin-top: 0;
+  gap: 14px;
+}
+.note-dialog textarea {
+  min-height: 140px;
+}
+.memory-switch {
+  gap: 12px;
+}
+.memory-switch .todo-tab {
+  padding: 4px 9px;
+  font-size: 12px;
+  border-radius: 8px;
+  border: 0;
+  color: var(--accent);
+  background: #eeedff;
+}
+.memory-switch .todo-tab:hover {
+  background: #e2e0ff;
+}
+.memory-entry {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.memory-entry input {
+  margin: 0;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.memory-entry button > small {
+  flex: none;
+}

@@ -97,10 +97,16 @@ export function MiniServices({ a }: { a: Actions }) {
     <Card
       title="后台服务"
       extra={
-        <button className="link" onClick={() => a.navigate('service')}>
-          应用中心
-          <ChevronRight size={13} />
-        </button>
+        <div className="buttons">
+          <button className="link" onClick={() => a.show('service')}>
+            服务浮窗
+            <ArrowUpRight size={13} />
+          </button>
+          <button className="link" onClick={() => a.navigate('service')}>
+            应用中心
+            <ChevronRight size={13} />
+          </button>
+        </div>
       }
     >
       <Vitals data={data} />
@@ -112,10 +118,6 @@ export function MiniServices({ a }: { a: Actions }) {
           {error || (!data?.at ? '正在检查本机服务…' : '暂无可识别的服务')}
         </p>
       )}
-      <button className="link service-open" onClick={() => a.show('service')}>
-        打开服务浮窗
-        <ArrowUpRight size={13} />
-      </button>
     </Card>
   )
 }

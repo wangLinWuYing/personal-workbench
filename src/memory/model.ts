@@ -36,8 +36,14 @@ export type Checkpoint = {
   issue: string | null
   watching: boolean
 }
-type View = { total: number; items: Entry[]; states: Checkpoint[] }
+type View = {
+  pending: number
+  total: number
+  items: Entry[]
+  states: Checkpoint[]
+}
 type Query = {
+  todoDone?: boolean
   project: string | null
   limit: number
   offset?: number

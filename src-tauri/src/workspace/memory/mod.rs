@@ -26,6 +26,8 @@ pub(super) fn init(db: &Connection) -> Answer<()> {
         );
         CREATE INDEX IF NOT EXISTS memory_time ON memory_entries(observed DESC);
         CREATE INDEX IF NOT EXISTS memory_project ON memory_entries(project,observed DESC);
+        CREATE INDEX IF NOT EXISTS memory_todos ON memory_entries(done,project,observed DESC)
+            WHERE kind='note' AND title='待办' AND project IS NOT NULL;
         CREATE TABLE IF NOT EXISTS memory_state(
             project TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
             checked INTEGER, snapshot BLOB, issue TEXT, watching INTEGER NOT NULL DEFAULT 0
@@ -166,6 +168,7 @@ pub(super) fn launch(db: &Connection, old: Option<&Record>, record: &Record) -> 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Query {
+    todo_done: Option<bool>,
     project: Option<String>,
     kind: Option<String>,
     source: Option<String>,
@@ -200,6 +203,7 @@ struct Checkpoint {
 }
 #[derive(Serialize)]
 pub struct View {
+    pending: u64,
     items: Vec<Row>,
     total: u64,
     states: Vec<Checkpoint>,
@@ -249,11 +253,23 @@ impl Store {
             self.get(p)?;
         }
         let cutoff = now().saturating_sub(KEEP);
-        let filter = "FROM memory_entries WHERE (observed>=?1 OR kind='note')
+        // The badge is scoped to live projects and independent of pagination,
+        // free text and dates. Archived notes remain in the full timeline.
+        const TODO: &str = "kind='note' AND title='待办' AND project IS NOT NULL";
+        let pending = self.db.query_row(
+            &format!("SELECT count(*) FROM memory_entries WHERE {TODO} AND done=0 AND (?1 IS NULL OR project=?1)"),
+            [&q.project], |r| r.get(0)
+        ).map_err(error)?;
+        let mut filter = String::from(
+            "FROM memory_entries WHERE (observed>=?1 OR kind='note')
             AND (?2 IS NULL OR project=?2) AND (?3 IS NULL OR kind=?3)
             AND (?4 IS NULL OR source=?4) AND (?5 IS NULL OR observed>=?5)
             AND (?6 IS NULL OR observed<?6)
-            AND (?7='' OR instr(lower(title||char(10)||detail),lower(?7))>0)";
+            AND (?7='' OR instr(lower(title||char(10)||detail),lower(?7))>0)",
+        );
+        if let Some(done) = q.todo_done {
+            filter.push_str(&format!(" AND {TODO} AND done={}", u8::from(done)));
+        }
         let term = q.search.as_deref().unwrap_or("").trim();
         let args = params![cutoff, q.project, q.kind, q.source, q.from, q.until, term];
         let total = self
@@ -319,6 +335,7 @@ impl Store {
             .collect::<Result<Vec<_>, _>>()
             .map_err(error)?;
         Ok(View {
+            pending,
             items,
             total,
             states,
