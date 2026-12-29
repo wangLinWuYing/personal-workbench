@@ -188,6 +188,7 @@ pub fn select_project(
     app: AppHandle,
     id: String,
     details: bool,
+    board: Option<bool>,
 ) -> Answer<()> {
     if !matches!(window.label(), "main" | "project" | "quick") {
         return Err("此窗口无法切换项目".into());
@@ -199,10 +200,21 @@ pub fn select_project(
         store.select(&id)?;
     }
     memory::check(&app, Some(&id));
-    notify(&app);
-    if details {
+    if window.label() == "main" {
+        // The caller already knows the selected ID. Other windows still need
+        // their own permission-scoped snapshots.
+        app.emit("selection-changed", ()).map_err(error)?;
+    } else {
+        notify(&app);
+    }
+    if details || board == Some(true) {
         present(&app, "main")?;
-        app.emit_to("main", "show-project", &id).map_err(error)?;
+        let event = if details {
+            "show-project"
+        } else {
+            "show-board"
+        };
+        app.emit_to("main", event, &id).map_err(error)?;
     }
     Ok(())
 }

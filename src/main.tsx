@@ -1,5 +1,5 @@
 import { createRoot } from 'react-dom/client'
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -20,7 +20,6 @@ import {
 } from 'lucide-react'
 import { Lab, Sample } from './Labs'
 import { Dot } from './ui'
-import { Editor } from './projects/Editor'
 import { ProjectPage, ProjectMark } from './projects/ProjectPage'
 import { Quick, Widget } from './projects/Panels'
 import {
@@ -33,23 +32,32 @@ import {
   type Picked,
   type Project,
   type Snapshot,
+  type Summary,
   type WindowTarget,
 } from './projects/model'
 import mark from './mark.svg'
 import './style.css'
 import './projects/project.css'
-import { Dashboard } from './desk/Dashboard'
+import { Dashboard, prepareLayout } from './desk/Dashboard'
 import { Library, Preview } from './desk/Assets'
 import { useMediaEvents, change } from './desk/media'
 import './desk/desk.css'
-import { Center } from './center/Center'
 import { ServiceWidget, AlertCount } from './center/Widgets'
 import './center/center.css'
 import { DraftProvider, QuickNote } from './memory/Notes'
 import { MemoryPage } from './memory/Memory'
 import './memory/memory.css'
-import { Reports } from './reports/Reports'
 import './reports/reports.css'
+
+const Editor = lazy(() =>
+  import('./projects/Editor').then((m) => ({ default: m.Editor })),
+)
+const Center = lazy(() =>
+  import('./center/Center').then((m) => ({ default: m.Center })),
+)
+const Reports = lazy(() =>
+  import('./reports/Reports').then((m) => ({ default: m.Reports })),
+)
 
 const current = getCurrentWindow()
 const label = current.label
@@ -73,6 +81,11 @@ function App() {
   const dropEditor = useRef<((picks: Picked[]) => void) | null>(null)
   const latestDrop = useRef<(batch: Files) => void>(() => {})
   const version = useRef(0)
+  const refreshing = useRef(false)
+  const selection = useRef(0)
+  const selectByNumber = useRef<(index: number) => void>(() => {})
+  const currentPage = useRef(page)
+  currentPage.current = page
   const notified = useRef(false)
   const timer = useRef<number>(undefined)
   function tell(message: string) {
@@ -82,8 +95,11 @@ function App() {
   }
   async function refresh() {
     const ticket = ++version.current
+    refreshing.current = true
     try {
-      const next = await invoke<Snapshot>('snapshot')
+      const next = await invoke<Snapshot>('snapshot', {
+        lean: !['logs', 'windows', 'service'].includes(currentPage.current),
+      })
       if (ticket === version.current) {
         if (next.notice && !notified.current) {
           notified.current = true
@@ -97,12 +113,16 @@ function App() {
         setFatal(String(e))
         tell(String(e))
       }
+    } finally {
+      if (ticket === version.current) refreshing.current = false
     }
   }
   function navigate(page: Page) {
+    selection.current++
+    currentPage.current = page
     setPage(page)
     setToast('')
-    void refresh()
+    if (['windows', 'service', 'logs'].includes(page)) void refresh()
   }
   async function show(target: WindowTarget) {
     try {
@@ -113,7 +133,16 @@ function App() {
     }
   }
   useEffect(() => {
-    const listeners = [listen('workbench-updated', refresh)]
+    if (label === 'main') void prepareLayout(null).catch(() => {})
+    let started = false
+    let dirty = false
+    const change = () => {
+      dirty = document.hidden
+      if (!dirty) void refresh()
+    }
+    const listeners = [listen('workbench-updated', change)]
+    if (label === 'quick' || label === 'project')
+      listeners.push(listen('selection-changed', change))
     if (label === 'main')
       listeners.push(
         listen<boolean>('workbench-drag', (e) => setDrag(e.payload)),
@@ -124,14 +153,38 @@ function App() {
           setPreview(e.payload)
         }),
         listen('show-center', () => navigate('service')),
-        listen<string>('show-project', () => navigate('project')),
+        listen<string>('show-project', () => {
+          navigate('project')
+          void refresh()
+        }),
+        listen<string>('show-board', (e) => {
+          void prepareLayout(e.payload).catch(() => {})
+          navigate('board')
+          void refresh()
+        }),
         listen<string>('launch-error', (e) => tell(e.payload)),
       )
     const focus = () => {
-      void refresh()
+      dirty = false
+      if (started) void refresh()
+    }
+    const visible = () => {
+      if (dirty && !document.hidden) change()
     }
     function keys(e: KeyboardEvent) {
-      if (e.isComposing || e.defaultPrevented) return
+      if (e.isComposing || e.defaultPrevented || e.keyCode === 229) return
+      if (
+        label === 'main' &&
+        (e.metaKey || e.ctrlKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        /^Digit[1-9]$/.test(e.code) &&
+        !document.querySelector('dialog[open]')
+      ) {
+        e.preventDefault()
+        if (!e.repeat) selectByNumber.current(Number(e.code.slice(-1)) - 1)
+        return
+      }
       if (
         e.code === 'KeyK' &&
         !e.shiftKey &&
@@ -147,14 +200,18 @@ function App() {
     }
     window.addEventListener('keydown', keys)
     window.addEventListener('focus', focus)
-    void refresh()
-    void Promise.all(listeners)
-      .then(refresh)
-      .catch((e) => tell(String(e)))
+    document.addEventListener('visibilitychange', visible)
+    // The listener registrations have been sent. Overlap their acknowledgments
+    // with the first snapshot and the layout read.
+    void refresh().then(() => {
+      started = true
+    })
+    void Promise.all(listeners).catch((e) => tell(String(e)))
     return () => {
       for (const listener of listeners) void listener.then((stop) => stop())
       window.removeEventListener('keydown', keys)
       window.removeEventListener('focus', focus)
+      document.removeEventListener('visibilitychange', visible)
       window.clearTimeout(timer.current)
     }
   }, [])
@@ -206,6 +263,38 @@ function App() {
   const space = data.workspace as Overview<Project>
   const p =
     space.projects.find((item) => item.id === space.active) ?? space.projects[0]
+  async function switchProject(item: Summary, target: 'board' | 'project') {
+    const ticket = ++selection.current
+    if (target === 'board') void prepareLayout(item.id).catch(() => {})
+    try {
+      await api.select(item, false)
+      if (ticket !== selection.current) {
+        void refresh()
+        return
+      }
+      // Selection changes only the active ID. Never apply an older snapshot over it.
+      version.current++
+      setData((prev) =>
+        prev?.workspace
+          ? { ...prev, workspace: { ...prev.workspace, active: item.id } }
+          : prev,
+      )
+      currentPage.current = target
+      setPage(target)
+      setToast('')
+      // A concurrent launch or edit may have changed more than the active ID.
+      if (refreshing.current) void refresh()
+    } catch (e) {
+      if (ticket === selection.current) {
+        tell(String(e))
+        void refresh()
+      }
+    }
+  }
+  selectByNumber.current = (index) => {
+    const project = space.projects[index]
+    if (project) void switchProject(project, 'board')
+  }
   const actions: Actions = {
     ...commands,
     navigate,
@@ -226,28 +315,8 @@ function App() {
       setScope(project)
       navigate('library')
     },
-    async board(item) {
-      try {
-        await api.select(item, false)
-        await refresh()
-        setPage('board')
-        setToast('')
-      } catch (e) {
-        tell(String(e))
-        void refresh()
-      }
-    },
-    async switchTo(item) {
-      try {
-        await api.select(item, false)
-        await refresh()
-        setPage('project')
-        setToast('')
-      } catch (e) {
-        tell(String(e))
-        void refresh()
-      }
-    },
+    board: (item) => switchProject(item, 'board'),
+    switchTo: (item) => switchProject(item, 'project'),
     async save(item, config) {
       try {
         await api.save(item, config)
@@ -377,7 +446,7 @@ function App() {
           </button>
         </div>
         <nav className="projects-nav">
-          {space.projects.map((item) => (
+          {space.projects.map((item, index) => (
             <button
               key={item.id}
               className={
@@ -385,12 +454,21 @@ function App() {
                   ? 'active'
                   : ''
               }
-              title={item.name + ' · ' + item.details.config.root}
+              title={
+                item.name +
+                ' · ' +
+                item.details.config.root +
+                (index < 9 ? ' · ⌘' + (index + 1) : '')
+              }
               onClick={() => actions.board(item)}
             >
               <ProjectMark p={item} />
               <span className="truncate">{item.name}</span>
-              {item.busy && <i className="pulse" />}
+              {item.busy ? (
+                <i className="pulse" />
+              ) : (
+                index < 9 && <kbd className="switch-key">⌘{index + 1}</kbd>
+              )}
             </button>
           ))}
           <button className="add-project" onClick={adding}>
@@ -418,7 +496,7 @@ function App() {
             <Database size={14} />
             本机存储
           </span>
-          <small>日用版 · 0.8.0</small>
+          <small>日用版 · 0.9.0</small>
         </div>
       </aside>
       <main>
@@ -452,9 +530,13 @@ function App() {
           key={page + (page === 'project' || page === 'board' ? p?.id : '')}
         >
           {page === 'service' ? (
-            <Center data={data} a={actions} projects={space.projects} />
+            <Suspense fallback={<p className="hint">正在载入应用中心…</p>}>
+              <Center data={data} a={actions} projects={space.projects} />
+            </Suspense>
           ) : page === 'reports' ? (
-            <Reports a={actions} projects={space.projects} scope={scope} />
+            <Suspense fallback={<p className="hint">正在载入报告…</p>}>
+              <Reports a={actions} projects={space.projects} scope={scope} />
+            </Suspense>
           ) : page === 'memory' ? (
             <MemoryPage
               key={pendingOnly ? 'pending' : 'timeline'}
@@ -502,7 +584,7 @@ function App() {
                   ? '拖入窗口即可关联资源'
                   : page === 'privacy'
                     ? '仅使用独立样例数据'
-                    : '个人工作台 · 0.8.0'}
+                    : '个人工作台 · 0.9.0'}
           </span>
         </footer>
       </main>
@@ -517,14 +599,16 @@ function App() {
         />
       )}
       {editor && (
-        <Editor
-          request={editor}
-          close={closeEditor}
-          saved={saved}
-          onDrop={(fn) => {
-            dropEditor.current = fn
-          }}
-        />
+        <Suspense fallback={null}>
+          <Editor
+            request={editor}
+            close={closeEditor}
+            saved={saved}
+            onDrop={(fn) => {
+              dropEditor.current = fn
+            }}
+          />
+        </Suspense>
       )}
       {drag && !editor && (
         <div className="drop-cover">

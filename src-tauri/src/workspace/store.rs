@@ -281,6 +281,9 @@ impl Store {
 
     pub fn select(&mut self, key: &str) -> Answer<()> {
         self.get(key)?;
+        if self.active.as_deref() == Some(key) {
+            return Ok(());
+        }
         self.db
             .execute(
                 "UPDATE current_project SET project=?1 WHERE singleton=1",

@@ -424,9 +424,8 @@ impl Center {
         Ok(())
     }
     fn changed(app: &AppHandle) {
-        for window in ["main", "service", "quick"] {
-            let _ = app.emit_to(window, "center-changed", ());
-        }
+        // A single payload-free invalidation. Each reader retains its own permissions.
+        let _ = app.emit("center-changed", ());
     }
     // A slow local engine must not stall host metrics and app discovery.
     fn refresh_docker(&self) -> Answer<()> {
@@ -438,12 +437,33 @@ impl Center {
             .replace(started, items);
         Ok(())
     }
+    fn wait_for_sample(app: &AppHandle) {
+        use std::time::Duration;
+        // Keep the gap below the trend discontinuity threshold (20 seconds).
+        for _ in 0..3 {
+            std::thread::sleep(Duration::from_secs(5));
+            if ["main", "quick", "service"].iter().any(|label| {
+                app.get_webview_window(label).is_some_and(|w| {
+                    w.is_visible().unwrap_or(true) && !w.is_minimized().unwrap_or(false)
+                })
+            }) {
+                break;
+            }
+        }
+    }
     pub fn start(app: AppHandle) {
+        // Let the system WebView start before catalog enumeration and lsof.
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+            Self::start_sampling(app);
+        });
+    }
+    fn start_sampling(app: AppHandle) {
         let docker_app = app.clone();
         std::thread::spawn(move || loop {
             let service = docker_app.state::<Center>();
             let _ = service.refresh_docker();
-            std::thread::sleep(std::time::Duration::from_secs(5));
+            Self::wait_for_sample(&docker_app);
         });
         std::thread::spawn(move || loop {
             let service = app.state::<Center>();
@@ -452,7 +472,7 @@ impl Center {
                     Self::changed(&app);
                 }
             }
-            std::thread::sleep(std::time::Duration::from_secs(5));
+            Self::wait_for_sample(&app);
         });
     }
 }

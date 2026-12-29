@@ -93,8 +93,17 @@ export function useTimeline(query: Query): { view?: View; error?: string } {
         if (alive && ticket === version) setResult({ key, error: String(e) })
       }
     }
+    let queued: number | undefined
+    const changed = () => {
+      if (queued !== undefined || document.hidden) return
+      queued = window.setTimeout(() => {
+        queued = undefined
+        void refresh()
+      }, 60)
+    }
+    document.addEventListener('visibilitychange', changed)
     const listeners = ['memory-changed', 'workbench-updated'].map((event) =>
-      listen(event, refresh),
+      listen(event, changed),
     )
     void Promise.all(listeners)
       .then(refresh)
@@ -103,6 +112,8 @@ export function useTimeline(query: Query): { view?: View; error?: string } {
       })
     return () => {
       alive = false
+      window.clearTimeout(queued)
+      document.removeEventListener('visibilitychange', changed)
       for (const l of listeners) void l.then((stop) => stop()).catch(() => {})
     }
   }, [key])

@@ -140,8 +140,8 @@ export const api = {
     }),
   remove: (p: Project) =>
     invoke<void>('remove_project', { id: p.id, revision: p.revision }),
-  select: (p: Summary, details: boolean) =>
-    invoke<void>('select_project', { id: p.id, details }),
+  select: (p: Summary, details: boolean, board = false) =>
+    invoke<void>('select_project', { id: p.id, details, board }),
   launch: (p: Summary, action: Action = { type: 'continue' }) =>
     invoke<string | null>('launch_project', {
       id: p.id,

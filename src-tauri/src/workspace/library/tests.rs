@@ -153,6 +153,8 @@ fn overlap_hard_links_and_symlink_escape() {
     assert_eq!(v.totals.count, 1);
     let item = &v.items[0];
     assert_eq!(item.path, f.to_str().unwrap());
+    assert_eq!(s.quick_search("logo").unwrap().len(), 1);
+    assert!(s.quick_search("again").unwrap().is_empty());
     s.remove_source(&v.sources[1].id).unwrap();
     assert_eq!(view(&s, By::Location).items[0].id, item.id);
     fs::remove_file(&f).unwrap();
@@ -249,4 +251,38 @@ fn timeline_counts_changed_links_once_per_batch() {
     }
     let count:u64=s.db.query_row("SELECT count(*) FROM memory_entries WHERE project=?1 AND kind='action' AND detail='2 项素材'",[project],|r|r.get(0)).unwrap();
     assert_eq!(count, 2);
+}
+
+#[test]
+fn panel_matches_multiple_words_without_exposing_paths_or_links() {
+    let tmp = Temp::new();
+    let mut store = store();
+    let [a, b] = pair(&mut store);
+    for i in 0..12 {
+        fs::write(tmp.0.join(format!("设计 {i} ÉTÉ.PNG")), "test").unwrap();
+    }
+    register(&mut store, &tmp.0);
+    refresh(&mut store);
+    assert!(store.quick_search("   ").unwrap().is_empty());
+    assert!(store.quick_search("workbench-test-").unwrap().is_empty());
+    let hits = store.quick_search("été  设计").unwrap();
+    assert_eq!(hits.len(), 8);
+    let key = hits[0].id.clone();
+    assert_eq!(hits[0].kind, "PNG");
+    for id in [&a, &b] {
+        store
+            .link_assets(std::slice::from_ref(&key), id, true)
+            .unwrap();
+    }
+    let scoped = store
+        .view(Query {
+            project: Some(a),
+            ..Query::default()
+        })
+        .unwrap();
+    assert_eq!(scoped.totals.count, 1);
+    assert_eq!(scoped.items[0].projects.len(), 2);
+    let json = serde_json::to_value(&hits[0]).unwrap();
+    assert_eq!(json.as_object().unwrap().len(), 3);
+    assert!(json.get("path").is_none() && json.get("projects").is_none());
 }

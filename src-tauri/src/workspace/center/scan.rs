@@ -4,11 +4,22 @@ use std::{collections::BTreeMap, process::Command};
 
 pub(super) fn listeners() -> Option<BTreeMap<i32, BTreeSet<u16>>> {
     // -Fpn omits command lines. Per-process ownership is checked by libproc as well.
-    let uid = Command::new("/usr/bin/id").arg("-u").output().ok()?;
-    let uid = std::str::from_utf8(&uid.stdout).ok()?.trim();
-    if uid.is_empty() {
-        return None;
-    }
+    static UID: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let uid = match UID.get() {
+        Some(uid) => uid,
+        None => {
+            let out = Command::new("/usr/bin/id").arg("-u").output().ok()?;
+            if !out.status.success() {
+                return None;
+            }
+            let id = std::str::from_utf8(&out.stdout)
+                .ok()?
+                .trim()
+                .parse::<u32>()
+                .ok()?;
+            UID.get_or_init(|| id.to_string())
+        }
+    };
     let output = Command::new("/usr/sbin/lsof")
         .args(["-nP", "-a", "-u", uid, "-iTCP", "-sTCP:LISTEN", "-Fpn"])
         .output()

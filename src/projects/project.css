@@ -827,3 +827,57 @@ dialog::backdrop {
     padding: 21px;
   }
 }
+.projects-nav .switch-key {
+  font-size: 11px;
+  color: #6c7393;
+  flex: none;
+}
+.projects-nav .active .switch-key {
+  color: var(--accent);
+}
+.quick .strip {
+  height: 35px;
+}
+.quick .search {
+  margin-bottom: 8px;
+}
+.quick-scopes {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 9px;
+}
+.quick-scopes button {
+  padding: 5px 12px;
+  border: 0;
+  background: transparent;
+  color: #646b85;
+  font-size: 12px;
+}
+.quick-scopes button:hover {
+  background: #ebeefa;
+}
+.quick-scopes button[aria-pressed='true'] {
+  background: #e2e2ff;
+  color: #4b43c4;
+  font-weight: 600;
+}
+.quick-scopes kbd {
+  font-size: 11px;
+  padding-right: 6px;
+}
+.quick .hit {
+  min-height: 49px;
+  padding: 7px 10px;
+}
+.quick .hit > .icon {
+  width: 32px;
+  height: 32px;
+}
+.quick .hit small {
+  flex: 0 1 auto;
+}
+.quick .hits .hint {
+  text-align: center;
+  margin: 50px 0;
+}

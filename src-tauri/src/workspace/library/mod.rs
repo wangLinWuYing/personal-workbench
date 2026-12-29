@@ -29,6 +29,7 @@ pub(super) fn init(db: &Connection) -> Answer<()> {
             asset TEXT NOT NULL REFERENCES media(id) ON DELETE CASCADE,
             bytes INTEGER NOT NULL,modified INTEGER NOT NULL,PRIMARY KEY(source,path));
         CREATE INDEX IF NOT EXISTS media_by_asset ON media_paths(asset);
+        CREATE INDEX IF NOT EXISTS media_recent ON media_paths(modified DESC,path);
         CREATE TABLE IF NOT EXISTS media_links(
             asset TEXT NOT NULL REFERENCES media(id) ON DELETE CASCADE,
             project TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -179,11 +180,13 @@ impl Store {
         }
         tx.commit().map_err(error)
     }
-    fn assets(&self, only: Option<&str>) -> Answer<Vec<Asset>> {
+    fn assets(&self, only: Option<&str>, project: Option<&str>) -> Answer<Vec<Asset>> {
         let mut links: HashMap<String, Vec<String>> = HashMap::new();
         // Keep point lookups indexed when rendering many thumbnails.
         let filter = if only.is_some() {
             "asset=?1"
+        } else if project.is_some() {
+            "asset IN (SELECT asset FROM media_links WHERE project=?1)"
         } else {
             "?1 IS NULL"
         };
@@ -193,7 +196,7 @@ impl Store {
                 "SELECT asset,project FROM media_links WHERE {filter} ORDER BY project"
             ))
             .map_err(error)?;
-        let mut rows = stmt.query([only]).map_err(error)?;
+        let mut rows = stmt.query([only.or(project)]).map_err(error)?;
         while let Some(row) = rows.next().map_err(error)? {
             links
                 .entry(row.get(0).map_err(error)?)
@@ -210,7 +213,7 @@ impl Store {
             ORDER BY r.problem IS NOT NULL,length(r.path) DESC,p.path"
             ))
             .map_err(error)?;
-        let mut rows = stmt.query([only]).map_err(error)?;
+        let mut rows = stmt.query([only.or(project)]).map_err(error)?;
         let mut seen = HashSet::new();
         let mut assets = vec![];
         while let Some(r) = rows.next().map_err(error)? {
@@ -224,12 +227,7 @@ impl Store {
                 .unwrap_or_default()
                 .to_string_lossy()
                 .into_owned();
-            let kind = Path::new(&name)
-                .extension()
-                .and_then(|s| s.to_str())
-                .filter(|s| !s.is_empty() && s.len() <= 18)
-                .unwrap_or("其他")
-                .to_uppercase();
+            let kind = file_kind(&name);
             assets.push(Asset {
                 projects: links.remove(&id).unwrap_or_default(),
                 id,
@@ -246,7 +244,7 @@ impl Store {
         Ok(assets)
     }
     fn asset(&self, key: &str) -> Answer<Asset> {
-        self.assets(Some(key))?
+        self.assets(Some(key), None)?
             .pop()
             .ok_or_else(|| "素材已移除或目录已更新".into())
     }
@@ -261,13 +259,7 @@ impl Store {
         let mut items = vec![];
         let search = q.search.trim().to_lowercase();
         let limit = q.limit.unwrap_or(48).clamp(1, 120);
-        for asset in self.assets(None)? {
-            if q.project
-                .as_ref()
-                .is_some_and(|p| !asset.projects.contains(p))
-            {
-                continue;
-            }
+        for asset in self.assets(None, q.project.as_deref())? {
             totals.add(&asset);
             let mut selected = q.group.is_none();
             let mut group = |key: &str, name: &str| {
@@ -415,6 +407,64 @@ pub struct Hit {
     name: String,
     kind: String,
 }
+fn file_kind(name: &str) -> String {
+    Path::new(name)
+        .extension()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty() && s.len() <= 18)
+        .unwrap_or("其他")
+        .to_uppercase()
+}
+impl Store {
+    fn quick_search(&self, text: &str) -> Answer<Vec<Hit>> {
+        let query = text.to_lowercase();
+        let words: Vec<_> = query.split_whitespace().collect();
+        if words.is_empty() {
+            return Ok(vec![]);
+        }
+        // Stream newest paths; avoid loading project associations or sorting the library.
+        // Only matching names need the same representative check as the full view.
+        let mut scan = self
+            .db
+            .prepare("SELECT rowid,asset,path FROM media_paths ORDER BY modified DESC,path")
+            .map_err(error)?;
+        let mut preferred = self
+            .db
+            .prepare(
+                "SELECT p.rowid FROM media_paths p JOIN media_roots r ON p.source=r.id
+                 WHERE p.asset=?1
+                 ORDER BY r.problem IS NOT NULL,length(r.path) DESC,p.path,p.rowid LIMIT 1",
+            )
+            .map_err(error)?;
+        let mut rows = scan.query([]).map_err(error)?;
+        let mut hits = Vec::new();
+        while let Some(row) = rows.next().map_err(error)? {
+            let path = row.get_ref(2).map_err(error)?.as_str().map_err(error)?;
+            let Some(name) = Path::new(path).file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            let lower = name.to_lowercase();
+            if !words.iter().all(|word| lower.contains(word)) {
+                continue;
+            }
+            let id: String = row.get(1).map_err(error)?;
+            let chosen: i64 = preferred.query_row([&id], |r| r.get(0)).map_err(error)?;
+            if chosen != row.get::<_, i64>(0).map_err(error)? {
+                continue;
+            }
+            hits.push(Hit {
+                id,
+                name: name.into(),
+                kind: file_kind(name),
+            });
+            if hits.len() == 8 {
+                break;
+            }
+        }
+        Ok(hits)
+    }
+}
+
 #[tauri::command]
 pub async fn media_search(
     window: WebviewWindow,
@@ -429,20 +479,8 @@ pub async fn media_search(
     }
     tauri::async_runtime::spawn_blocking(move || {
         let ws = app.state::<Workspace>();
-        let search = search.to_lowercase();
-        let hits = ws
-            .store()?
-            .assets(None)?
-            .into_iter()
-            .filter(|a| a.name.to_lowercase().contains(search.trim()))
-            .take(8)
-            .map(|a| Hit {
-                id: a.id,
-                name: a.name,
-                kind: a.kind,
-            })
-            .collect();
-        Ok(hits)
+        let store = ws.store()?;
+        store.quick_search(&search)
     })
     .await
     .map_err(error)?

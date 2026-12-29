@@ -67,28 +67,53 @@ export function useMediaEvents(
   const [tick, refresh] = useState(0)
   useEffect(() => {
     if (!active) return
-    const update = () => refresh((n) => n + 1)
+    let queued: number | undefined
+    let dirty = false
+    const update = () => {
+      dirty = document.hidden
+      if (dirty || queued !== undefined) return
+      queued = window.setTimeout(() => {
+        queued = undefined
+        dirty = document.hidden
+        if (!dirty) refresh((n) => n + 1)
+      }, 80)
+    }
     const listenChange = listen('media-changed', update)
     const scan = () =>
       change({ type: 'scan' }).catch((e) => {
         if (!String(e).includes('正在更新')) tell(String(e))
       })
-    void scan()
-    const timer = window.setInterval(() => {
-      if (!document.hidden) void scan()
-    }, 60000)
+    // Paint the existing index first. Merge bursts of scan notifications.
+    let due = performance.now() + 700
+    let timer: number | undefined
+    const visibleScan = () => {
+      window.clearTimeout(timer)
+      if (document.hidden) return
+      if (dirty) update()
+      const now = performance.now()
+      if (now >= due) {
+        due = now + 60000
+        void scan()
+      }
+      timer = window.setTimeout(visibleScan, Math.min(60000, due - now))
+    }
+    visibleScan()
+    document.addEventListener('visibilitychange', visibleScan)
     return () => {
-      window.clearInterval(timer)
+      window.clearTimeout(queued)
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', visibleScan)
       void listenChange.then((stop) => stop())
     }
   }, [active])
   return tick
 }
-export function useMedia(query: Query, tick: number) {
+export function useMedia(query: Query, tick: number, enabled = true) {
   const key = JSON.stringify(query)
   const [data, setData] = useState<{ key: string; view: View }>()
   const [error, setError] = useState('')
   useEffect(() => {
+    if (!enabled) return
     let live = true
     const timer = window.setTimeout(
       () => {
@@ -109,7 +134,7 @@ export function useMedia(query: Query, tick: number) {
       live = false
       window.clearTimeout(timer)
     }
-  }, [key, tick])
+  }, [key, tick, enabled])
   return { view: data?.key === key ? data.view : null, error }
 }
 const cache = new Map<string, string>()

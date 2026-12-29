@@ -72,8 +72,40 @@ type Edit =
     ))
 const modeList = Object.keys(modes) as Mode[]
 const moduleList = Object.keys(modules) as Module[]
-function request(project: string | null, template: Mode, edit: Edit) {
-  return invoke<Layout>('desk_layout', { project, template, edit })
+// Only the main window can edit layouts. Invalidate all followers after a write.
+const layouts = new Map<string | null, Layout>()
+const loading = new Map<string | null, Promise<Layout>>()
+export function prepareLayout(project: string | null) {
+  const cached = layouts.get(project)
+  if (cached) return Promise.resolve(cached)
+  const existing = loading.get(project)
+  if (existing) return existing
+  const promise = request(project, 'global', { type: 'read' })
+    .then((value) => {
+      if (loading.get(project) === promise) {
+        if (layouts.size >= 16) layouts.delete(layouts.keys().next().value!)
+        layouts.set(project, value)
+      }
+      return value
+    })
+    .finally(() => {
+      if (loading.get(project) === promise) loading.delete(project)
+    })
+  loading.set(project, promise)
+  return promise
+}
+async function request(project: string | null, template: Mode, edit: Edit) {
+  const result = await invoke<Layout>('desk_layout', {
+    project,
+    template,
+    edit,
+  })
+  if (edit.type !== 'read') {
+    layouts.clear()
+    loading.clear()
+    if (project || template === 'global') layouts.set(project, result)
+  }
+  return result
 }
 function rows(tiles: Tile[]) {
   const result: Tile[][] = []
@@ -319,14 +351,18 @@ type Props = {
 }
 export function Dashboard({ p, projects, a, scoped, show, tick }: Props) {
   const project = scoped && p ? p.id : null
-  const [layout, setLayout] = useState<Layout>()
+  const [layout, setLayout] = useState(() => layouts.get(project))
   const [edit, customize] = useState(false)
   const [error, warn] = useState('')
   const [pending, busy] = useState(false)
-  const { view, error: mediaError } = useMedia({ project, limit: 6 }, tick)
+  const { view, error: mediaError } = useMedia(
+    { project, limit: 6 },
+    tick,
+    !!layout?.tiles.some((t) => t.kind === 'assets'),
+  )
   useEffect(() => {
     let live = true
-    request(project, 'global', { type: 'read' })
+    prepareLayout(project)
       .then((value) => {
         if (live) setLayout(value)
       })
@@ -357,7 +393,9 @@ export function Dashboard({ p, projects, a, scoped, show, tick }: Props) {
   }
   const sorted = projects.slice().sort((l, r) => (r.at ?? 0) - (l.at ?? 0))
   const scopedProjects = project && p ? [p] : sorted
-  const installed = useApps()
+  const installed = useApps(
+    !project && !!layout?.tiles.some((tile) => tile.kind === 'apps'),
+  )
   const favorites = project ? [] : installed.apps.filter((x) => x.favorite)
   const used = new Set<string>(favorites.map((x) => x.name))
   const apps = scopedProjects

@@ -108,12 +108,15 @@ impl Worker {
         let _ = self.run(&app, None, true);
         let mut next = Instant::now() + Duration::from_secs(120);
         let mut prune = Instant::now() + Duration::from_secs(3600);
+        let mut opened = HashSet::new();
+        let mut check_at = None;
         let mut pending = HashSet::new();
         let mut flush = None;
         loop {
             let timeout = flush
                 .unwrap_or(next)
                 .min(next)
+                .min(check_at.unwrap_or(next))
                 .saturating_duration_since(Instant::now());
             match rx.recv_timeout(timeout) {
                 Ok(Request::Dirty(id)) => {
@@ -121,8 +124,10 @@ impl Worker {
                     flush.get_or_insert_with(|| Instant::now() + Duration::from_millis(650));
                 }
                 Ok(Request::Open(project)) => {
-                    let ids = project.into_iter().collect();
-                    let _ = self.run(&app, Some(&ids), true);
+                    // A burst of switches still checks every distinct project.
+                    // Keep a deadline even for removal (None) to prune watchers.
+                    opened.extend(project);
+                    check_at.get_or_insert_with(|| Instant::now() + Duration::from_millis(200));
                 }
                 Ok(Request::Refresh(project, reply)) => {
                     let ids = project.map(|id| HashSet::from([id]));
@@ -141,6 +146,11 @@ impl Worker {
                     }
                 }
                 prune = Instant::now() + Duration::from_secs(3600);
+            }
+            if check_at.is_some_and(|t| Instant::now() >= t) {
+                let _ = self.run(&app, Some(&opened), true);
+                opened.clear();
+                check_at = None;
             }
             if Instant::now() >= next {
                 let _ = self.run(&app, None, true);

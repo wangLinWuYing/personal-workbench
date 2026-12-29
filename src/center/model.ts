@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import {
@@ -83,47 +83,75 @@ export const appAction = <T = string>(
 ) => invoke<T>('center_app', { id, action: { type, window } })
 export const change = (change: Change) =>
   invoke<string>('center_change', { change })
-export function useRead<T>(
-  type: 'summary' | 'apps' | 'history' | 'permissions',
-  id?: string,
-) {
-  const [result, update] = useState<{ key: string; value: T }>()
-  const [error, warn] = useState('')
+// One subscription per query per webview. Drop the data with its last reader.
+type ReadType = 'summary' | 'apps' | 'history' | 'permissions'
+type Subscriber = (value: unknown, error: string) => void
+function createRead(type: ReadType, id?: string) {
+  const subscribers = new Set<Subscriber>()
+  let value: unknown,
+    error = '',
+    version = 0
+  async function read() {
+    if (document.hidden || !subscribers.size) return
+    const current = ++version
+    try {
+      const next = await invoke('center_read', { query: { type, id } })
+      if (current !== version) return
+      value = next
+      error = ''
+    } catch (e) {
+      if (current !== version) return
+      error = String(e)
+    }
+    for (const onData of subscribers) onData(value, error)
+  }
+  const sub = listen('center-changed', read)
+  void sub.then(read).catch((e) => {
+    for (const onData of subscribers) onData(value, String(e))
+  })
+  document.addEventListener('visibilitychange', read)
+  return {
+    subscribe(onData: Subscriber) {
+      subscribers.add(onData)
+      if (value !== undefined || error) onData(value, error)
+      return () => {
+        subscribers.delete(onData)
+        if (subscribers.size) return
+        reads.delete(type + (id || ''))
+        document.removeEventListener('visibilitychange', read)
+        void sub.then((stop) => stop()).catch(() => {})
+      }
+    },
+  }
+}
+const reads = new Map<string, ReturnType<typeof createRead>>()
+export function useRead<T>(type: ReadType, id?: string, enabled = true) {
+  const [result, update] = useState<{ key: string; value?: T; error: string }>()
   const key = type + (id || '')
   useEffect(() => {
-    let live = true,
-      sequence = 0
-    const read = () => {
-      const current = ++sequence
-      void invoke<T>('center_read', { query: { type, id } })
-        .then((value) => {
-          if (live && sequence === current) {
-            update({ key, value })
-            warn('')
-          }
-        })
-        .catch((e) => {
-          if (live) warn(String(e))
-        })
-    }
-    const sub = listen('center-changed', read)
-    void sub.then(read)
-    return () => {
-      live = false
-      void sub.then((off) => off())
-    }
-  }, [key])
-  return { data: result?.key === key ? result.value : undefined, error }
-}
-export function useApps() {
-  const { data, error } = useRead<AppInfo[]>('apps')
-  const apps = (data || [])
-    .slice()
-    .sort(
-      (a, b) =>
-        Number(b.favorite) - Number(a.favorite) ||
-        Number(b.running) - Number(a.running) ||
-        a.name.localeCompare(b.name, 'zh-CN'),
+    if (!enabled) return
+    const reader = reads.get(key) ?? createRead(type, id)
+    reads.set(key, reader)
+    return reader.subscribe((value, error) =>
+      update({ key, value: value as T, error }),
     )
+  }, [key, enabled])
+  const current = enabled && result?.key === key ? result : undefined
+  return { data: current?.value, error: current?.error ?? '' }
+}
+export function useApps(enabled = true) {
+  const { data, error } = useRead<AppInfo[]>('apps', undefined, enabled)
+  const apps = useMemo(
+    () =>
+      (data ?? [])
+        .slice()
+        .sort(
+          (a, b) =>
+            Number(b.favorite) - Number(a.favorite) ||
+            Number(b.running) - Number(a.running) ||
+            a.name.localeCompare(b.name, 'zh-CN'),
+        ),
+    [data],
+  )
   return { apps, error }
 }

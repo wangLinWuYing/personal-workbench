@@ -19,6 +19,17 @@ use tauri::{
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 type Answer<T> = Result<T, String>;
+// The panel is only cached after first use. A later close supersedes older timers.
+#[derive(Default)]
+struct PanelLifetime(std::sync::atomic::AtomicU64);
+impl PanelLifetime {
+    fn advance(&self) -> u64 {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1
+    }
+    fn current(&self, ticket: u64) -> bool {
+        self.0.load(std::sync::atomic::Ordering::Relaxed) == ticket
+    }
+}
 struct Core {
     log: Mutex<History>,
     shortcut: bool,
@@ -75,9 +86,10 @@ fn record(app: &AppHandle, source: &str, message: &str) -> Answer<()> {
     result
 }
 #[tauri::command]
-fn snapshot(window: WebviewWindow, app: AppHandle) -> Answer<Snapshot> {
+fn snapshot(window: WebviewWindow, app: AppHandle, lean: Option<bool>) -> Answer<Snapshot> {
     let state = app.state::<Core>();
-    let history = if window.label() == "main" {
+    let full = window.label() == "main" && lean != Some(true);
+    let history = if full {
         state.log.lock().map_err(error)?.list().map_err(error)?
     } else {
         vec![]
@@ -91,13 +103,9 @@ fn snapshot(window: WebviewWindow, app: AppHandle) -> Answer<Snapshot> {
         windows: app.webview_windows().into_keys().collect(),
         history,
         shortcut: state.shortcut,
-        inspect: window.label() == "main" && workspace::can_inspect(),
+        inspect: full && workspace::can_inspect(),
         workspace: app.state::<Workspace>().snapshot(window.label())?,
-        capture: if window.label() == "main" {
-            can_preview()
-        } else {
-            None
-        },
+        capture: if full { can_preview() } else { None },
     })
 }
 
@@ -111,6 +119,9 @@ fn activate(w: &WebviewWindow) -> tauri::Result<()> {
 
 // All targets are fixed app-owned windows. Run each check/create on the UI queue.
 fn present(app: &AppHandle, target: &str) -> Answer<bool> {
+    if target == "quick" {
+        app.state::<PanelLifetime>().advance();
+    }
     if let Some(w) = app.get_webview_window(target) {
         activate(&w).map_err(error)?;
         return Ok(true);
@@ -285,6 +296,7 @@ fn main() {
                 Some(root)
             };
             let ws = Workspace::new(dir.as_deref())?;
+            app.manage(PanelLifetime::default());
             app.manage(Center::default());
             app.manage(workspace::reports::Jobs::default());
             app.manage(ws);
@@ -330,6 +342,27 @@ fn main() {
                 api.prevent_close();
                 let _ = win.hide();
             }
+            tauri::WindowEvent::CloseRequested { api, .. } if win.label() == "quick" => {
+                if win.hide().is_ok() {
+                    api.prevent_close();
+                    let app = win.app_handle().clone();
+                    let ticket = app.state::<PanelLifetime>().advance();
+                    let _ = win.emit_to("quick", "reset-panel", ());
+                    tauri::async_runtime::spawn(async move {
+                        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+                        let handle = app.clone();
+                        let _ = app.run_on_main_thread(move || {
+                            if handle.state::<PanelLifetime>().current(ticket) {
+                                if let Some(w) = handle.get_webview_window("quick") {
+                                    if matches!(w.is_visible(), Ok(false)) {
+                                        let _ = w.destroy();
+                                    }
+                                }
+                            }
+                        });
+                    });
+                }
+            }
             tauri::WindowEvent::DragDrop(event) if win.label() == "main" => match event {
                 tauri::DragDropEvent::Enter { .. } => {
                     let _ = win.emit_to("main", "workbench-drag", true);
@@ -372,4 +405,16 @@ fn limited_windows_cannot_manage_services_or_grants() {
     }
     assert!(permit("project", "sample").is_err());
     assert!(permit("quick", "sample").is_err());
+}
+
+#[test]
+fn reopening_panel_invalidates_the_previous_eviction() {
+    let state = PanelLifetime::default();
+    let first = state.advance();
+    assert!(state.current(first));
+    state.advance();
+    assert!(!state.current(first));
+    let second = state.advance();
+    assert!(state.current(second));
+    assert!(!state.current(first));
 }
