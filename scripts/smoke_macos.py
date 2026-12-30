@@ -111,9 +111,15 @@ def check(data, interactive):
 def smoke(interactive):
     bundle = Path("src-tauri/target/release/bundle/macos/Personal Workbench.app").resolve(strict=True)
     subprocess.run(["codesign", "--verify", "--deep", "--strict", bundle], check=True)
-    binary = bundle / "Contents/MacOS/personal-workbench"
     with tempfile.TemporaryDirectory(prefix="pwb-smoke-") as tmp:
-        data = fixture(Path(tmp).resolve())
+        root = Path(tmp).resolve()
+        data = fixture(root)
+        # A separately running copy may share the build path. Keep the test
+        # process identifiable by its own bundle path, including on restart.
+        candidate = root / "Launch Check.app"
+        subprocess.run(["ditto", bundle, candidate], check=True)
+        binary = candidate / "Contents/MacOS/personal-workbench"
+        print("Candidate:", candidate, flush=True)
         print("Test directory:", data, flush=True)
         saved = None
         for phase in ("startup", "restart"):
