@@ -574,3 +574,36 @@ fn deleted_project_invalidates_stale_task_edits_but_archive_is_editable() {
     assert!(archived.archived.is_some() && !archived.done);
     s.edit_memory(toggle(archived.revision)).unwrap();
 }
+
+#[test]
+fn unchanged_recheck_only_updates_status_and_then_records_next_write() {
+    let root = Temp::new();
+    let file = root.0.join("kept.txt");
+    fs::write(&file, "original").unwrap();
+    let ws = Workspace::new(None).unwrap();
+    let key = add(&ws, &root.0);
+    scan(&ws, &key, &root.0, true);
+    ws.store()
+        .unwrap()
+        .db
+        .execute_batch(
+            "
+        UPDATE memory_state SET checked=1,issue='offline',watching=0;
+        CREATE TEMP TRIGGER unexpected_snapshot_write BEFORE UPDATE OF snapshot ON memory_state
+        BEGIN SELECT RAISE(ABORT,'unchanged snapshot rewritten'); END;",
+        )
+        .unwrap();
+    assert_eq!(scan(&ws, &key, &root.0, true), 0);
+    {
+        let s = ws.store().unwrap();
+        let recovered:bool=s.db.query_row("SELECT issue IS NULL AND watching=1 AND checked>1 FROM memory_state WHERE project=?1",
+            [&key],|r|r.get(0)).unwrap();
+        assert!(recovered);
+        s.db.execute_batch("DROP TRIGGER unexpected_snapshot_write")
+            .unwrap();
+    }
+    fs::write(file, "new content").unwrap();
+    assert_eq!(scan(&ws, &key, &root.0, false), 1);
+    assert_eq!(scan(&ws, &key, &root.0, false), 0);
+    assert_eq!(rows(&ws).len(), 1);
+}

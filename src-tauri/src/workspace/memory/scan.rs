@@ -162,34 +162,32 @@ struct Change {
 }
 fn diff(old: &Snapshot, new: &Snapshot, since: u64, at: u64) -> Vec<Change> {
     let mut changes = vec![];
-    let mut gone = HashMap::new();
-    let mut added = HashMap::new();
-    for (path, stamp) in &old.files {
-        if !new.files.contains_key(path) {
-            gone.entry(&stamp.identity)
-                .or_insert_with(Vec::new)
-                .push(path);
+    // Snapshot paths are already ordered. Merge once instead of searching
+    // both trees for every file during each background check.
+    let mut gone: HashMap<&String, Vec<&String>> = HashMap::new();
+    let mut added: HashMap<&String, Vec<&String>> = HashMap::new();
+    let mut previous = old.files.iter().peekable();
+    for (path, stamp) in &new.files {
+        while let Some((name, missing)) = previous.next_if(|(name, _)| *name < path) {
+            gone.entry(&missing.identity).or_default().push(name);
+        }
+        let Some((_, before)) = previous.next_if(|(name, _)| *name == path) else {
+            added.entry(&stamp.identity).or_default().push(path);
+            continue;
+        };
+        if stamp != before {
+            let modified = stamp.modified / 1_000_000_000;
+            let occurred = (stamp.modified != before.modified && (since..=at).contains(&modified))
+                .then_some(modified);
+            changes.push(Change {
+                title: "修改文件",
+                detail: path.clone(),
+                occurred,
+            });
         }
     }
-    for (path, stamp) in &new.files {
-        if let Some(before) = old.files.get(path) {
-            if stamp != before {
-                let modified = stamp.modified / 1_000_000_000;
-                let occurred = (stamp.modified != before.modified
-                    && (since..=at).contains(&modified))
-                .then_some(modified);
-                changes.push(Change {
-                    title: "修改文件",
-                    detail: path.clone(),
-                    occurred,
-                });
-            }
-        } else {
-            added
-                .entry(&stamp.identity)
-                .or_insert_with(Vec::new)
-                .push(path);
-        }
+    for (name, missing) in previous {
+        gone.entry(&missing.identity).or_default().push(name);
     }
     for (identity, paths) in added {
         if paths.len() == 1 && gone.get(identity).is_some_and(|v| v.len() == 1) {
@@ -270,7 +268,9 @@ pub(super) fn reconcile(
     let changes = since
         .map(|time| diff(&old, &new, time, at))
         .unwrap_or_default();
-    let bytes = if since.is_none() || old != new {
+    // Every file difference generates at least one change. HEAD may move
+    // without a file change (e.g. an empty commit).
+    let bytes = if since.is_none() || !changes.is_empty() || old.head != new.head {
         Some(serde_json::to_vec(&new).map_err(error)?)
     } else {
         None
@@ -318,9 +318,74 @@ pub(super) fn reconcile(
             n += 1;
         }
     }
-    tx.execute("INSERT INTO memory_state(project,checked,snapshot,watching) VALUES(?1,?2,?3,?4)
-        ON CONFLICT(project) DO UPDATE SET checked=excluded.checked,snapshot=coalesce(excluded.snapshot,memory_state.snapshot),
-        issue=NULL,watching=excluded.watching",params![project,at,bytes,watching]).map_err(error)?;
+    if let Some(bytes) = bytes {
+        tx.execute(
+            "INSERT INTO memory_state(project,checked,snapshot,watching) VALUES(?1,?2,?3,?4)
+            ON CONFLICT(project) DO UPDATE SET checked=excluded.checked,snapshot=excluded.snapshot,
+            issue=NULL,watching=excluded.watching",
+            params![project, at, bytes, watching],
+        )
+        .map_err(error)?;
+    } else {
+        tx.execute(
+            "UPDATE memory_state SET checked=?2,issue=NULL,watching=?3
+            WHERE project=?1 AND (checked IS NOT ?2 OR issue IS NOT NULL OR watching!=?3)",
+            params![project, at, watching],
+        )
+        .map_err(error)?;
+    }
     tx.commit().map_err(error)?;
     Ok(n)
+}
+
+#[test]
+fn large_snapshot_delta_handles_order_boundaries_and_ambiguous_moves() {
+    let build = || Snapshot {
+        head: None,
+        files: (0..20_000)
+            .map(|i| {
+                (
+                    format!("file-{i:05}"),
+                    Stamp {
+                        identity: format!("id-{i}"),
+                        bytes: 10,
+                        modified: 1,
+                    },
+                )
+            })
+            .collect(),
+    };
+    let mut old = build();
+    let mut new = build();
+    let start = std::time::Instant::now();
+    for _ in 0..5 {
+        assert!(diff(&old, &new, 1, 2).is_empty());
+    }
+    eprintln!("20k unchanged x5 {:?}", start.elapsed());
+    let moved = new.files.remove("file-00000").unwrap();
+    new.files.insert("z".into(), moved);
+    new.files.remove("file-19999");
+    new.files.get_mut("file-09000").unwrap().modified = 2_000_000_000;
+    new.files.insert(
+        "a".into(),
+        Stamp {
+            identity: "fresh".into(),
+            bytes: 20,
+            modified: 10,
+        },
+    );
+    let start = std::time::Instant::now();
+    for _ in 0..5 {
+        let changes = diff(&old, &new, 1, 2);
+        assert_eq!(changes.len(), 4);
+        assert_eq!(changes[0].title, "新增文件");
+        assert_eq!(changes[1].detail, "file-00000 → z");
+        assert_eq!(changes[2].occurred, Some(2));
+        assert_eq!(changes[3].title, "删除文件");
+    }
+    eprintln!("20k sparse x5 {:?}", start.elapsed());
+    old.files.get_mut("file-19999").unwrap().identity = "id-0".into();
+    let ambiguous = diff(&old, &new, 1, 2);
+    assert_eq!(ambiguous.len(), 5);
+    assert!(!ambiguous.iter().any(|e| e.title == "移动或重命名"));
 }
