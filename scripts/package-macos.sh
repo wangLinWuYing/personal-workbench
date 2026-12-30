@@ -2,8 +2,9 @@
 # Package just the signed app, installation instructions and Applications link.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-output="src-tauri/target/release/bundle/dmg"
-app="src-tauri/target/release/bundle/macos/Personal Workbench.app"
+target="${CARGO_TARGET_DIR:-src-tauri/target}"
+output="$target/release/bundle/dmg"
+app="$target/release/bundle/macos/Personal Workbench.app"
 info="$app/Contents/Info.plist"
 version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$info")
 arch=$(lipo -archs "$app/Contents/MacOS/personal-workbench" | tr ' ' '-')

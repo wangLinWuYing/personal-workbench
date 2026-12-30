@@ -10,6 +10,11 @@ import time
 import uuid
 
 
+def candidate_bundle():
+    target = Path(os.environ.get("CARGO_TARGET_DIR", "src-tauri/target"))
+    return target / "release/bundle/macos/Personal Workbench.app"
+
+
 def fixture(root):
     data = root / "data"
     data.mkdir()
@@ -109,7 +114,7 @@ def check(data, interactive):
 
 
 def smoke(interactive):
-    bundle = Path("src-tauri/target/release/bundle/macos/Personal Workbench.app").resolve(strict=True)
+    bundle = candidate_bundle().resolve(strict=True)
     subprocess.run(["codesign", "--verify", "--deep", "--strict", bundle], check=True)
     with tempfile.TemporaryDirectory(prefix="pwb-smoke-") as tmp:
         root = Path(tmp).resolve()

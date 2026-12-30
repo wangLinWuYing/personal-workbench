@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import time
 
-from smoke_macos import fixture, launch
+from smoke_macos import candidate_bundle, fixture, launch
 
 
 NAMES = ("Desk Alpha", "Desk Bravo")
@@ -100,7 +100,7 @@ def run(app, root, duration):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--app", type=Path, default=Path("src-tauri/target/release/bundle/macos/Personal Workbench.app"))
+    parser.add_argument("--app", type=Path, default=candidate_bundle())
     parser.add_argument("--seconds", type=int, default=150)
     args = parser.parse_args()
     if args.seconds < 130:

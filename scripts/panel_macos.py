@@ -5,7 +5,7 @@ import sqlite3
 import subprocess
 import tempfile
 
-from smoke_macos import fixture, launch
+from smoke_macos import candidate_bundle, fixture, launch
 
 
 def verify(data):
@@ -34,7 +34,7 @@ def verify(data):
 
 
 def main():
-    app = Path("src-tauri/target/release/bundle/macos/Personal Workbench.app").resolve(strict=True)
+    app = candidate_bundle().resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix="desk-panel-") as tmp:
         root = Path(tmp).resolve()
         data = fixture(root)

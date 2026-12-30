@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import time
 
-from smoke_macos import fixture, launch
+from smoke_macos import candidate_bundle, fixture, launch
 
 
 def observe(db, pid):
@@ -28,7 +28,7 @@ def main():
     args = parser.parse_args()
     if args.seconds < 130:
         parser.error("Use at least 130 seconds to cover a complete reconciliation cycle.")
-    app = Path("src-tauri/target/release/bundle/macos/Personal Workbench.app").resolve(strict=True)
+    app = candidate_bundle().resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix="desk-idle-") as tmp:
         root = Path(tmp).resolve()
         candidate = root / "Standby Check.app"
