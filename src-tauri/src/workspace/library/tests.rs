@@ -410,3 +410,90 @@ fn cancellation_between_walk_and_write_preserves_index_and_allows_catchup() {
     assert_eq!(after.matches, 2);
     assert!(after.items.iter().any(|a| a.id == original));
 }
+
+#[cfg(unix)]
+#[test]
+fn atomic_save_after_hard_link_split_does_not_merge_independent_files() {
+    let tmp = Temp::new();
+    let left = tmp.0.join("left");
+    let right = tmp.0.join("right");
+    fs::create_dir(&left).unwrap();
+    fs::create_dir(&right).unwrap();
+    let original = left.join("original.txt");
+    let alias = right.join("alias.txt");
+    fs::write(&original, "original").unwrap();
+    fs::hard_link(&original, &alias).unwrap();
+    let mut s = store();
+    let [a, b] = pair(&mut s);
+    register(&mut s, &left);
+    register(&mut s, &right);
+    refresh(&mut s);
+    let before = view(&s, By::Location);
+    assert_eq!(before.totals.count, 1);
+    let key = before.items[0].id.clone();
+    for project in [&a, &b] {
+        s.link_assets(std::slice::from_ref(&key), project, true)
+            .unwrap();
+    }
+    let replacement = tmp.0.join("new");
+    fs::write(&replacement, "replacement").unwrap();
+    fs::rename(&replacement, &original).unwrap();
+    refresh(&mut s);
+    let after = view(&s, By::Location);
+    assert_eq!(after.totals.count, 2);
+    let retained = s.asset(&key).unwrap();
+    assert_eq!(retained.path, alias.to_str().unwrap());
+    assert!(retained.projects.contains(&a) && retained.projects.contains(&b));
+    let fresh = after.items.iter().find(|row| row.id != key).unwrap();
+    assert!(fresh.projects.is_empty());
+    // A later atomic save without another live alias preserves this path's ID.
+    fs::write(&replacement, "edit again").unwrap();
+    fs::rename(&replacement, &original).unwrap();
+    refresh(&mut s);
+    assert_eq!(s.asset(&fresh.id).unwrap().bytes, 10);
+}
+
+#[test]
+fn mixed_scan_rolls_back_on_failure_then_retries_without_losing_links() {
+    let dir = Temp::new();
+    let first = dir.0.join("first.txt");
+    let second = dir.0.join("second.txt");
+    let deleted = dir.0.join("removed.txt");
+    let mut s = store();
+    let [a, _] = pair(&mut s);
+    fs::write(&first, "A").unwrap();
+    fs::write(&deleted, "X").unwrap();
+    register(&mut s, &dir.0);
+    refresh(&mut s);
+    let v = view(&s, By::Location);
+    let k = v
+        .items
+        .iter()
+        .find(|i| i.name == "first.txt")
+        .unwrap()
+        .id
+        .clone();
+    s.link_assets(std::slice::from_ref(&k), &a, true).unwrap();
+    fs::write(&first, "expanded").unwrap();
+    fs::write(&second, "other").unwrap();
+    fs::remove_file(&deleted).unwrap();
+    s.db.execute_batch(
+        "CREATE TEMP TRIGGER fail_delete BEFORE DELETE ON media_paths
+        BEGIN SELECT RAISE(ABORT,'simulated failure'); END;",
+    )
+    .unwrap();
+    let scanner = Scanner::default();
+    let source = s.sources(false).unwrap().pop().unwrap();
+    assert!(s
+        .apply_scan(&source, scanner.walk(&source.path).unwrap(), &scanner)
+        .is_err());
+    let rolled_back = view(&s, By::Location);
+    assert_eq!(rolled_back.totals.bytes, 2);
+    assert_eq!(s.asset(&k).unwrap().bytes, 1);
+    assert!(rolled_back.items.iter().any(|i| i.name == "removed.txt"));
+    s.db.execute_batch("DROP TRIGGER fail_delete").unwrap();
+    refresh(&mut s);
+    assert_eq!(s.asset(&k).unwrap().bytes, 8);
+    assert_eq!(s.asset(&k).unwrap().projects, vec![a]);
+    assert_eq!(view(&s, By::Location).totals.count, 2);
+}
