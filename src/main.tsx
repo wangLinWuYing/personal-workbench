@@ -530,7 +530,7 @@ function App() {
             <Database size={14} />
             本机存储
           </span>
-          <small>日用版 · 0.10.1</small>
+          <small>日用版 · 0.10.2</small>
         </div>
       </aside>
       <main>
@@ -620,7 +620,7 @@ function App() {
                   ? '拖入窗口即可关联资源'
                   : page === 'privacy'
                     ? '仅使用独立样例数据'
-                    : '个人工作台 · 0.10.1'}
+                    : '个人工作台 · 0.10.2'}
           </span>
         </footer>
       </main>

@@ -45,7 +45,7 @@ type Query = {
 export type Change =
   | { type: 'scan' | 'cancel' }
   | { type: 'link'; project: string; ids: string[]; link: boolean }
-  | { type: 'remove'; id: string }
+  | { type: 'scanSource' | 'remove'; id: string }
   | { type: 'add'; path: string }
 export const change = (change: Change) =>
   invoke<void>('media_change', { change })

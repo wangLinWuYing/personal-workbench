@@ -497,3 +497,41 @@ fn mixed_scan_rolls_back_on_failure_then_retries_without_losing_links() {
     assert_eq!(s.asset(&k).unwrap().projects, vec![a]);
     assert_eq!(view(&s, By::Location).totals.count, 2);
 }
+
+#[test]
+fn targeted_scan_uses_only_registered_ids_and_does_not_touch_another_root() {
+    let left = Temp::new();
+    let right = Temp::new();
+    let mut s = store();
+    fs::write(left.0.join("left.txt"), "left").unwrap();
+    fs::write(right.0.join("right.txt"), "right").unwrap();
+    register(&mut s, &left.0);
+    let picked = paths::pick(&right.0).unwrap();
+    s.choices.register(&picked);
+    let key = s.add_source(&picked.path).unwrap();
+    let payload = serde_json::json!({"type":"scanSource","id":key});
+    assert!(
+        matches!(serde_json::from_value::<Change>(payload),Ok(Change::ScanSource{id}) if id==key)
+    );
+    assert!(serde_json::from_str::<Change>(
+        r#"{"type":"scanSource","id":"x","path":"unregistered"}"#
+    )
+    .is_err());
+    assert!(s.scan_sources(Some(&picked.path)).is_err());
+    let sources = s.scan_sources(Some(&key)).unwrap();
+    assert_eq!(sources.len(), 1);
+    let scanner = Scanner::default();
+    for source in sources {
+        s.apply_scan(&source, scanner.walk(&source.path).unwrap(), &scanner)
+            .unwrap();
+    }
+    let all = s.scan_sources(None).unwrap();
+    assert!(all[0].checked.is_none());
+    assert!(all[1].checked.is_some());
+    let result = view(&s, By::Location);
+    assert_eq!(result.items.len(), 1);
+    assert_eq!(result.items[0].name, "right.txt");
+    s.remove_source(&key).unwrap();
+    assert!(s.scan_sources(Some(&key)).is_err());
+    assert_eq!(s.scan_sources(None).unwrap().len(), 1);
+}

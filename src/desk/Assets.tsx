@@ -389,8 +389,12 @@ function Directories({ view, close }: { view: View; close: () => void }) {
   const [ask, set] = useState('')
   const [error, warn] = useState('')
   const [pending, busy] = useState(false)
+  const [scanning, scan] = useState('')
+  const [completed, finish] = useState('')
   async function run(action?: Change) {
     busy(true)
+    scan(action?.type === 'scanSource' ? action.id : '')
+    finish('')
     warn('')
     try {
       if (!action) {
@@ -399,11 +403,13 @@ function Directories({ view, close }: { view: View; close: () => void }) {
         action = { type: 'add', path: choice.path }
       }
       await change(action)
+      if (action.type === 'scanSource') finish(action.id)
       set('')
     } catch (e) {
       warn(String(e))
     } finally {
       busy(false)
+      scan('')
     }
   }
   return (
@@ -428,6 +434,22 @@ function Directories({ view, close }: { view: View; close: () => void }) {
                     (s.checked ? when(s.checked) + ' 检查' : '等待扫描')}
                 </small>
               </div>
+              <button
+                className="link source-scan"
+                aria-label={(s.problem ? '重试 ' : '刷新 ') + s.path}
+                title="只检查这个目录，不影响自动扫描设置"
+                disabled={view.busy || pending}
+                onClick={() => run({ type: 'scanSource', id: s.id })}
+              >
+                {scanning === s.id ? (
+                  <LoaderCircle className="spin" size={14} />
+                ) : completed === s.id && !s.problem ? (
+                  <Check size={14} />
+                ) : (
+                  <RefreshCw size={14} />
+                )}
+                {scanning === s.id ? '检查中' : s.problem ? '重试' : '刷新'}
+              </button>
               <button
                 className="square danger"
                 aria-label={'移除 ' + s.path}

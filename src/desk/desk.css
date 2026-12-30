@@ -572,6 +572,10 @@ header h1.truncate {
 .source-row {
   border-top: 1px solid var(--line);
 }
+.source-row .source-scan {
+  flex-shrink: 0;
+  font-size: 12px;
+}
 .source-row .row {
   padding: 15px 0;
 }

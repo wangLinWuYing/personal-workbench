@@ -132,23 +132,34 @@ impl Store {
             .map_err(error)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(error)
     }
-    fn add_source(&self, path: &str) -> Answer<()> {
+    fn scan_sources(&self, only: Option<&str>) -> Answer<Vec<Source>> {
+        let mut sources = self.sources(false)?;
+        if let Some(key) = only {
+            sources.retain(|s| s.id == key);
+            if sources.is_empty() {
+                return Err("目录已移除，请刷新后再试".into());
+            }
+        }
+        Ok(sources)
+    }
+    fn add_source(&self, path: &str) -> Answer<String> {
         self.choices.check(path, Kind::Folder)?;
         if Path::new(path).parent().is_none() {
             return Err("请选择具体的素材目录".into());
         }
+        let key = id();
         if self
             .db
             .execute(
                 "INSERT OR IGNORE INTO media_roots(id,path) VALUES(?1,?2)",
-                params![id(), path],
+                params![key, path],
             )
             .map_err(error)?
             == 0
         {
             return Err("该目录已在素材库中".into());
         }
-        Ok(())
+        Ok(key)
     }
     fn remove_source(&mut self, key: &str) -> Answer<()> {
         let tx = self.db.transaction().map_err(error)?;
@@ -391,6 +402,9 @@ impl Store {
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Change {
     Scan {},
+    ScanSource {
+        id: String,
+    },
     Cancel {},
     Add {
         path: String,
@@ -428,12 +442,16 @@ pub async fn media_change(window: WebviewWindow, app: AppHandle, change: Change)
                 _ => (),
             }
             let _guard = scanner.begin()?;
-            match change {
+            // A targeted refresh resolves only an existing source ID. A raw
+            // path is accepted solely on the native-picker-authorized add path.
+            let only = match change {
                 Change::Remove { id } => return ws.store()?.remove_source(&id),
-                Change::Add { path } => ws.store()?.add_source(&path)?,
-                _ => (),
-            }
-            let sources = ws.store()?.sources(false)?;
+                Change::Add { path } => Some(ws.store()?.add_source(&path)?),
+                Change::ScanSource { id } => Some(id),
+                Change::Scan {} => None,
+                Change::Link { .. } | Change::Cancel {} => unreachable!(),
+            };
+            let sources = ws.store()?.scan_sources(only.as_deref())?;
             changed(&app);
             for source in sources {
                 let files = scanner.walk(&source.path)?;
