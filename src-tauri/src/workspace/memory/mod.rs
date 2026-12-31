@@ -1,3 +1,4 @@
+pub mod drafts;
 mod scan;
 #[cfg(test)]
 mod tests;
@@ -17,6 +18,10 @@ use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 const KEEP: u64 = 90 * 86400;
 pub(super) fn init(db: &Connection) -> Answer<()> {
     db.execute_batch("
+        CREATE TABLE IF NOT EXISTS local_drafts(
+           project TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+           ticket INTEGER NOT NULL,title TEXT NOT NULL,detail TEXT NOT NULL,PRIMARY KEY(project,ticket)
+        );
         CREATE TABLE IF NOT EXISTS memory_entries(
             id TEXT PRIMARY KEY, project TEXT REFERENCES projects(id) ON DELETE SET NULL,
             archived TEXT, kind TEXT NOT NULL, source TEXT NOT NULL,
@@ -221,6 +226,8 @@ pub struct View {
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Edit {
     Note {
+        #[serde(default)]
+        ticket: bool,
         project: String,
         title: String,
         detail: String,
@@ -463,13 +470,15 @@ impl Store {
         let at = now();
         let n = match edit {
             Edit::Note {
+                ticket,
                 project,
                 title,
                 detail,
             } => {
                 self.get(&project)?;
                 validate(&title, detail.trim(), true)?;
-                return Entry {
+                let tx=self.db.unchecked_transaction().map_err(error)?;
+                Entry {
                     kind: "note",
                     source: "manual",
                     title: &title,
@@ -478,7 +487,9 @@ impl Store {
                     occurred: Some(at),
                     since: None,
                 }
-                .insert(&self.db, &project);
+                .insert(&tx, &project)?;
+                tx.execute("DELETE FROM local_drafts WHERE project=? AND ticket=? AND title=? AND trim(detail)=trim(?)",params![project,ticket,title,detail]).map_err(error)?;
+                return tx.commit().map_err(error);
             }
             Edit::Update {
                 id,

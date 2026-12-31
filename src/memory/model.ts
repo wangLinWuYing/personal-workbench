@@ -55,7 +55,13 @@ type Query = {
   until?: number
 }
 type Edit =
-  | { type: 'note'; project: string; title: string; detail: string }
+  | {
+      type: 'note'
+      ticket?: boolean
+      project: string
+      title: string
+      detail: string
+    }
   | (Pick<Entry, 'id' | 'revision'> &
       (
         | { type: 'update'; title: string; detail: string }

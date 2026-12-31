@@ -72,6 +72,10 @@ window.__TAURI_INTERNALS__ = {
   invoke: async (cmd, args = {}) => {
     calls.push([cmd, args])
     switch (cmd) {
+      case 'read_drafts':
+        return []
+      case 'write_draft':
+        return null
       case 'snapshot':
         return { shortcut: true, windows: ['main'], workspace: space }
       case 'desk_layout':

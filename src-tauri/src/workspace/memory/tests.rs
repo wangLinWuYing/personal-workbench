@@ -6,7 +6,7 @@ use crate::workspace::{
     tests::{draft, store, Temp},
 };
 use std::{fs, path::Path};
-fn add(ws: &Workspace, root: &Path) -> String {
+pub(super) fn add(ws: &Workspace, root: &Path) -> String {
     let mut db = ws.store().unwrap();
     let picked = paths::pick(root).unwrap();
     let config = Config {
@@ -28,6 +28,7 @@ fn rows(ws: &Workspace) -> Vec<Row> {
 }
 fn note(project: &str) -> Edit {
     Edit::Note {
+        ticket: false,
         project: project.to_owned(),
         title: "待办".into(),
         detail: "整理会议记录".into(),

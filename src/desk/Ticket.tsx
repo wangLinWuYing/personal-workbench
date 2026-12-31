@@ -40,7 +40,7 @@ export function NextStop({ p, a, now }: { p: Project; a: Actions; now: Date }) {
   const [visible, show] = useState(false)
   const [error, warn] = useState('')
   const field = useRef<HTMLTextAreaElement>(null)
-  const { draft, set, busy, save } = useTicketDraft(p.id)
+  const { draft, set, busy, save, status } = useTicketDraft(p.id)
   useEffect(() => {
     if (visible) field.current?.focus()
   }, [visible])
@@ -130,7 +130,7 @@ export function NextStop({ p, a, now }: { p: Project; a: Actions; now: Date }) {
             )}
             <div className="inline">
               <small className="grow">
-                {draft ? '草稿保留至退出 · ' : ''}⌘ / Ctrl + Enter
+                {draft ? status + ' · ' : ''}⌘ / Ctrl + Enter
               </small>
               <button
                 className="primary"

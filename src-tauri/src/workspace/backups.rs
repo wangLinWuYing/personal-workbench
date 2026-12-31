@@ -194,7 +194,12 @@ impl Vault {
                 .map_err(error)?;
             // Don't re-enable old permissions or keep the short-lived events beyond
             // 90 days, even on the last day of a backup's lifetime.
-            for table in ["report_grants", "center_grants", "pending_restore"] {
+            for table in [
+                "report_grants",
+                "center_grants",
+                "pending_restore",
+                "local_drafts",
+            ] {
                 if dest.table_exists(None, table).map_err(error)? {
                     dest.execute(&format!("DELETE FROM {table}"), [])
                         .map_err(error)?;
@@ -259,7 +264,7 @@ impl Vault {
         let mut candidate = Connection::open_in_memory().map_err(error)?;
         copy(&saved, &mut candidate)?;
         let store = Store::new(candidate)?;
-        store.db.execute_batch("DELETE FROM center_grants; DELETE FROM report_grants; DELETE FROM pending_restore;").map_err(error)?;
+        store.db.execute_batch("DELETE FROM center_grants; DELETE FROM report_grants; DELETE FROM pending_restore; DELETE FROM local_drafts;").map_err(error)?;
         check(&store.db)?;
         super::reports::validate_history(&store.db)?;
         self.snapshot(db, "rollback")?;
@@ -392,6 +397,7 @@ mod tests {
             )
             .unwrap();
         store.db.execute("INSERT INTO memory_entries(id,project,kind,source,title,detail,observed) VALUES('n',?1,'note','manual','待办','保留笔记',1)",[&p]).unwrap();
+        store.db.execute("INSERT INTO local_drafts(project,ticket,title,detail) VALUES(?1,0,'笔记','私密草稿')",[&p]).unwrap();
         (store, vault)
     }
     #[test]
@@ -435,6 +441,7 @@ mod tests {
         for (project, detail) in [(&a, "甲的任务"), (&b, "乙的任务")] {
             s.edit_with_reports(
                 Edit::Note {
+                    ticket: false,
                     project: project.clone(),
                     title: "待办".into(),
                     detail: detail.into(),
@@ -557,7 +564,12 @@ mod tests {
         let (store, vault) = open(&dir.0).unwrap();
         assert_eq!(store.projects.len(), 1);
         assert_eq!(count(&store.db, "memory_entries"), 1);
-        for t in ["report_grants", "center_grants", "pending_restore"] {
+        for t in [
+            "report_grants",
+            "center_grants",
+            "pending_restore",
+            "local_drafts",
+        ] {
             assert_eq!(count(&store.db, t), 0);
         }
         let rollback = vault

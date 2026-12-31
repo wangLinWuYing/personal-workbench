@@ -303,6 +303,8 @@ fn main() {
             workspace::library::app_icon,
             workspace::backups::backups,
             workspace::reports::reports,
+            workspace::memory::drafts::read_drafts,
+            workspace::memory::drafts::write_draft,
             workspace::memory::memory_card,
             workspace::memory::memory_week,
             workspace::memory::memory_view,

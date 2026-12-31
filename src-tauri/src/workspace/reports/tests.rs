@@ -21,6 +21,7 @@ fn fixture() -> (Workspace, Report) {
         let project = s.save(None, 0, c, false).unwrap();
         s.edit_with_reports(
             Edit::Note {
+                ticket: false,
                 project: project.clone(),
                 title: "验证".into(),
                 detail: text.to_string(),

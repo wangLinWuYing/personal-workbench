@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core'
 import { send, type Impact } from '../reports/model'
 import {
   createContext,
@@ -74,10 +75,75 @@ function useDrafts() {
   const [drafts, set] = useState<Drafts>({})
   const [tickets, setTickets] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
-  return { drafts, set, saving, setSaving, tickets, setTickets }
+  type Row = Draft & { project: string; ticket: boolean }
+  const [ready, loaded] = useState(false)
+  const [error, warn] = useState('')
+  const [writing, mark] = useState(false)
+  const tail = useRef(Promise.resolve())
+  const pending = useRef(new Map<string, Row>())
+  useEffect(() => {
+    let live = true
+    invoke<Row[]>('read_drafts')
+      .then((rows) => {
+        if (!live) return
+        set(
+          Object.fromEntries(
+            rows
+              .filter((d) => !d.ticket)
+              .map(({ project, title, detail }) => [
+                project,
+                { title, detail },
+              ]),
+          ),
+        )
+        setTickets(
+          Object.fromEntries(
+            rows.filter((d) => d.ticket).map((d) => [d.project, d.detail]),
+          ),
+        )
+        loaded(true)
+      })
+      .catch(() => warn('未能读取本机草稿，请重新打开工作台'))
+    return () => {
+      live = false
+    }
+  }, [])
+  function persist(d: Row) {
+    const key = d.project + ':' + d.ticket
+    const current = pending.current
+    const queued = current.has(key)
+    current.set(key, d)
+    if (queued) return
+    mark(true)
+    const task = tail.current
+      .then(async () => {
+        const draft = current.get(key)!
+        current.delete(key)
+        await invoke('write_draft', { draft })
+      })
+      .catch(() => warn('草稿写入失败，请勿退出，先保存正文'))
+    tail.current = task
+    void task.then(() => {
+      if (task === tail.current) mark(false)
+    })
+  }
+  const status = error || (writing ? '正在写入草稿…' : '草稿已存本机')
+  return {
+    drafts,
+    set,
+    saving: saving || !ready,
+    setSaving,
+    tickets,
+    setTickets,
+    status,
+    persist,
+    tail,
+    error,
+    writing,
+  }
 }
 const DraftContext = createContext<ReturnType<typeof useDrafts> | null>(null)
-// Drafts stay in the main webview. They never enter SQLite or a report until saved.
+// Only the main window reads drafts. They never enter reports or backups.
 export function DraftProvider({
   children,
   projects,
@@ -100,30 +166,45 @@ export function DraftProvider({
       )
     }
   }, [projects, drafts, set, tickets, setTickets])
-  return <DraftContext.Provider value={state}>{children}</DraftContext.Provider>
+  return (
+    <DraftContext.Provider value={state}>
+      {children}
+      {state.error && (
+        <div className="toast" role="alert">
+          {state.error}
+        </div>
+      )}
+    </DraftContext.Provider>
+  )
 }
 
 // A handoff and an ordinary note can both be in progress for one project.
 export function useTicketDraft(id: string) {
-  const { tickets, setTickets, saving, setSaving } = useContext(DraftContext)!
+  const { tickets, setTickets, saving, setSaving, status, persist, tail } =
+    useContext(DraftContext)!
   const draft = tickets[id] ?? ''
-  const set = (text: string) => setTickets((prev) => ({ ...prev, [id]: text }))
+  const set = (text: string) => {
+    setTickets((prev) => ({ ...prev, [id]: text }))
+    persist({ project: id, ticket: true, title: '待办', detail: text })
+  }
   async function save() {
     if (!draft.trim() || saving) return
     setSaving(true)
     try {
+      await tail.current
       await edit({
         type: 'note',
+        ticket: true,
         project: id,
         title: '待办',
-        detail: draft.trim(),
+        detail: draft,
       })
-      set('')
+      setTickets((prev) => ({ ...prev, [id]: '' }))
     } finally {
       setSaving(false)
     }
   }
-  return { draft, set, busy: saving, save }
+  return { draft, set, busy: saving, save, status }
 }
 
 type ComposerProps = {
@@ -215,7 +296,15 @@ export function Composer({
   const [selected, select] = useState(active)
   const project =
     scope ?? projects.find((x) => x.id === selected)?.id ?? projects[0].id
-  const { drafts, set, saving: busy, setSaving } = useContext(DraftContext)!
+  const {
+    drafts,
+    set,
+    saving: busy,
+    setSaving,
+    persist,
+    status,
+    tail,
+  } = useContext(DraftContext)!
   const { title, detail } = drafts[project] ?? { title: '笔记', detail: '' }
   const field = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
@@ -225,6 +314,7 @@ export function Composer({
     return () => cancelAnimationFrame(frame)
   }, [popup])
   function update(draft: Draft) {
+    persist({ ...draft, project, ticket: false })
     set((all) => ({ ...all, [project]: draft }))
   }
   const [error, warn] = useState('')
@@ -234,8 +324,9 @@ export function Composer({
     setSaving(true)
     warn('')
     try {
+      await tail.current
       await edit({ type: 'note', title, detail, project })
-      update({ title, detail: '' })
+      set((all) => ({ ...all, [project]: { title, detail: '' } }))
       saved(title)
     } catch (e) {
       warn(String(e))
@@ -276,9 +367,7 @@ export function Composer({
       />
       {error && <small role="alert">{error}</small>}
       <div className="memo-line">
-        <small className="grow">
-          {detail ? '草稿保留至退出' : '⌘ / Ctrl + Enter'}
-        </small>
+        <small className="grow">{detail ? status : '⌘ / Ctrl + Enter'}</small>
         <button
           className="primary"
           disabled={!detail.trim()}
