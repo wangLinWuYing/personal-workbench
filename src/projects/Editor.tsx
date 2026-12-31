@@ -46,6 +46,14 @@ type Props = {
   saved: (id: string | null) => void
   onDrop: (fn: (picks: Picked[]) => void) => void
 }
+const scenePresets = [
+  { label: '写作与自媒体', planName: '写作现场', placeholder: '例如：长篇书稿 / 公众号专栏' },
+  { label: '职场项目', planName: '日常推进', placeholder: '例如：季度产品方案' },
+  { label: '学习与论文', planName: '专注学习', placeholder: '例如：毕业论文 / 考研笔记' },
+  { label: '生活筹备', planName: '事项整理', placeholder: '例如：家庭旅行 / 新房装修' },
+  { label: '软件开发', planName: '日常开发', placeholder: '例如：我的开源应用' },
+] as const
+
 const tabs = [
   ['info', '项目', Settings2],
   ['method', '打开方式', RotateCcw],
@@ -515,6 +523,32 @@ export function Editor({ request, close, saved, onDrop }: Props) {
   if (tab === 'info')
     content = (
       <div className="form-stack">
+        {!p && (
+          <div className="form-stack tight">
+            快速场景参考
+            <div className="buttons" style={{ flexWrap: 'wrap', gap: 6 }}>
+              {scenePresets.map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => {
+                    const nextPlans = c.plans.length
+                      ? c.plans
+                      : [{ id: crypto.randomUUID(), name: preset.planName, targets: [root()] }]
+                    change({
+                      ...c,
+                      name: c.name.trim() ? c.name : preset.label,
+                      plans: nextPlans,
+                    })
+                  }}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+            <small>选一个贴近你用途的场景，自动帮你建好起步方案，随时可改名或调整。</small>
+          </div>
+        )}
         <label className="form-stack tight">
           项目名称
           <input

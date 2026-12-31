@@ -69,7 +69,7 @@ function Privacy() {
       <div className="columns">
         <Card
           title="选择资料"
-          extra={<ShieldCheck size={18} color="#6864cf" />}
+          extra={<ShieldCheck size={18} color="#2b5b78" />}
         >
           <label className="selector">
             样例项目
@@ -238,11 +238,43 @@ export function Lab({
     </>
   )
 
+  const openSuite = async (url: string, name: string) => {
+    try {
+      await invoke('open_suite_url', { url })
+      tell('已打开 ' + name)
+    } catch (e) {
+      tell(String(e))
+    }
+  }
+
   let detail: ReactNode = null
   if (page === 'windows')
     detail = (
       <>
         <Backups />
+        <Card title="素序 · SuSuite 生态应用">
+          <p className="hint" style={{ paddingTop: 4 }}>
+            工作台是「素序 1 + 4」本地效率生态的中枢，单装即可用；装齐兄弟应用后可一键直达，数据全部只留在你本机。
+          </p>
+          <div className="buttons" style={{ flexWrap: 'wrap', paddingBottom: 10 }}>
+            <button onClick={() => void openSuite('clipstack://open', 'ClipStack')}>
+              打开 ClipStack
+              <ArrowUpRight size={14} />
+            </button>
+            <button onClick={() => void openSuite('calendartodo://today', 'CalendarTodo')}>
+              打开 CalendarTodo
+              <ArrowUpRight size={14} />
+            </button>
+            <button onClick={() => void openSuite('markwrite://focus?enabled=0', '墨写 MarkWrite')}>
+              打开 墨写 MarkWrite
+              <ArrowUpRight size={14} />
+            </button>
+            <button onClick={() => void openSuite('activitylogger://dashboard', '素时账本')}>
+              打开 素时账本
+              <ArrowUpRight size={14} />
+            </button>
+          </div>
+        </Card>
         <Card title="窗口复用测试 · 样例窗口" extra={launch}>
           <Row
             icon={FolderOpen}

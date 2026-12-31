@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { invoke } from '@tauri-apps/api/core'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { Modal, Preview, Thumbnail } from '../desk/Assets'
 import { useMedia, type Asset } from '../desk/media'
@@ -343,6 +344,21 @@ export default function Folio({ date, projects, a, close }: Props) {
           <>
             <button disabled={busy} onClick={() => review(false)}>
               继续编辑
+            </button>
+            <button
+              disabled={busy || !book.length}
+              title="将当前作品集正文直接送到素序「墨写 MarkWrite」继续排版与导出"
+              onClick={() =>
+                run(async () => {
+                  const clipped = body.slice(0, 6000)
+                  await invoke('open_suite_url', {
+                    url: `markwrite://append?text=${encodeURIComponent(clipped)}&source=${encodeURIComponent('素序工作台')}`,
+                  })
+                  say('已送到墨写')
+                })
+              }
+            >
+              送到墨写润色
             </button>
             <button
               className="primary"
