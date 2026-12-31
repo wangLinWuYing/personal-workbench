@@ -54,7 +54,7 @@ char *wb_report_key(void) {
 int wb_save_report(const char *body) {
     @autoreleasepool {
         NSSavePanel *panel = [NSSavePanel savePanel];
-        panel.nameFieldStringValue = @"工作报告.md";
+        panel.nameFieldStringValue = [[NSString stringWithUTF8String:body] hasPrefix:@"# 七日作品集"] ? @"七日作品集.md" : @"工作报告.md";
         panel.allowedContentTypes = @[[UTType typeWithFilenameExtension:@"md"]];
         if ([panel runModal] != NSModalResponseOK) return 0;
         return [[NSString stringWithUTF8String:body] writeToURL:panel.URL atomically:YES encoding:NSUTF8StringEncoding error:NULL] ? 1 : -1;

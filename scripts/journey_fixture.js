@@ -54,6 +54,13 @@ const entries = [
   observed: ts - 2000 - i * 10000,
   project: ids[i],
 }))
+if (TEST === 'folio' || TEST === 'proof')
+  entries.push({
+    ...entries[0],
+    id: 'd',
+    title: '决定',
+    detail: '用靛青色印封面，山脊留白。',
+  })
 if (TEST === 'small')
   projects[1].name = '一间小店 · 品牌设计以及移动端产品工作流方案'.repeat(5)
 if (TEST === 'empty') {
@@ -159,6 +166,9 @@ window.__TAURI_INTERNALS__ = {
             )
             .map((e) => ({ ...e, observed: args.query.from + 46000 })),
         }
+      case 'reports':
+        if (args.command.type !== 'portfolio') throw Error('unexpected report')
+        return true
       case 'media_item':
         return {
           id: args.id,
@@ -225,6 +235,35 @@ async function ready() {
   sel.dispatchEvent(new Event('change', { bubbles: true }))
   await pause(120)
   assert(find('.landscape.' + SCENE), 'scene not applied')
+  if (TEST === 'folio' || TEST === 'proof') {
+    find('.browse-week').click()
+    await pause(250)
+    find('.folio-line input').click()
+    find('.folio-art input').click()
+    await pause(50)
+    if (TEST === 'proof') {
+      find('[aria-label="下个项目"]').click()
+      await pause(230)
+      find('.folio-art input').click()
+      await pause(50)
+      find('.proof').click()
+      await pause(80)
+      find('.exclude').click()
+      await pause(80)
+      find('.folio .primary').click()
+      await pause(120)
+      const body = calls.filter(([key]) => key === 'reports').at(-1)[1]
+        .command.body
+      assert(
+        body.includes(projects[0].name) &&
+          body.includes(projects[1].name) &&
+          !body.includes('靛青') &&
+          !body.includes('路线图') &&
+          !body.includes('/Example/'),
+        'scope leak',
+      )
+    }
+  }
   if (TEST === 'art') {
     find('.media-tile').click()
     await pause(200)
@@ -331,11 +370,11 @@ async function ready() {
       'wrong day',
     )
     assert(find('.week [aria-pressed="true"]').title.startsWith(key), 'active')
-    find('.week button:last-child').click()
+    find('.week > button:last-child').click()
     await pause(110)
     assert(
       find('.memo-day input').value ===
-        find('.week button:last-child').title.split(' ')[0],
+        find('.week > button:last-child').title.split(' ')[0],
       'next date',
     )
     assert(

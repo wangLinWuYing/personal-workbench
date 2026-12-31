@@ -574,6 +574,7 @@ export function Dashboard({
   return (
     <>
       <Journey
+        projects={projects}
         ticket={ticket}
         handled={handled}
         p={p}

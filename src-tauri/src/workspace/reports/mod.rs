@@ -127,6 +127,8 @@ struct Extra {
 pub struct Selection {
     project: String,
     extras: Vec<Extra>,
+    #[serde(default)]
+    only: Option<Vec<String>>,
 }
 #[derive(Serialize, Clone, Deserialize, Debug)]
 struct Source {
@@ -172,10 +174,23 @@ fn prepare(store: &Store, period: &Period, sel: &Selection) -> Answer<Input> {
         return Err("授权项目不匹配".into());
     }
     g.validate()?;
+    if sel
+        .only
+        .as_ref()
+        .is_some_and(|ids| ids.is_empty() || ids.len() > 120 || !sel.extras.is_empty())
+    {
+        return Err("请选择 1 至 120 条本项目记录".into());
+    }
+    let ids = sel
+        .only
+        .as_ref()
+        .map(serde_json::to_string)
+        .transpose()
+        .map_err(error)?;
     let fields = serde_json::to_string(&g.fields).map_err(error)?;
     let mut stmt=store.db.prepare("SELECT id,revision,kind,title,detail,observed,occurred,done,count(*) OVER()
  FROM memory_entries WHERE project=?1 AND observed>=?2 AND observed<?3 AND (kind='note' OR observed>=?4)
- AND kind IN (SELECT value FROM json_each(?5))
+ AND kind IN (SELECT value FROM json_each(?5)) AND (?6 IS NULL OR id IN (SELECT value FROM json_each(?6)))
  ORDER BY kind='note' DESC,kind='git' DESC,observed DESC,rowid DESC LIMIT 120").map_err(error)?;
     let rows = stmt
         .query_map(
@@ -184,7 +199,8 @@ fn prepare(store: &Store, period: &Period, sel: &Selection) -> Answer<Input> {
                 period.from,
                 period.until,
                 now().saturating_sub(90 * 86400),
-                fields
+                fields,
+                ids
             ],
             |r| {
                 Ok((
@@ -259,6 +275,9 @@ fn prepare(store: &Store, period: &Period, sel: &Selection) -> Answer<Input> {
         budget -= fact.detail.chars().count();
         refs.push(reference);
         facts.push(fact);
+    }
+    if sel.only.as_ref().is_some_and(|ids| ids.len() != refs.len()) {
+        return Err("请检查所选记录的时段和项目授权，或减少勾选数量".into());
     }
     if facts.is_empty() {
         return Err("该时段没有获准资料".into());
@@ -494,6 +513,9 @@ pub enum Command {
     Cancel {
         project: String,
     },
+    Portfolio {
+        body: String,
+    },
     Export {
         id: String,
     },
@@ -521,8 +543,17 @@ pub async fn reports(window: WebviewWindow, app: AppHandle, command: Command) ->
             jobs.cancel(&project)?;
             return Ok(Value::Null);
         }
-        Command::Key { .. } | Command::Export { .. } => {
+        Command::Portfolio { .. } | Command::Key { .. } | Command::Export { .. } => {
             let (body, remove) = match command {
+                Command::Portfolio { body } => {
+                    if body.len() > 1024 * 1024
+                        || !body.starts_with("# 七日作品集")
+                        || body.contains('\0')
+                    {
+                        return Err("请检查作品集内容，最多 1 MB".into());
+                    }
+                    (Some(body), false)
+                }
                 Command::Export { id } => {
                     let store = ws.store()?;
                     (

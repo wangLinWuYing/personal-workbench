@@ -98,7 +98,7 @@ function Placeholder({ item }: { item: Asset }) {
     </span>
   )
 }
-function Thumbnail({ item }: { item: Asset }) {
+export function Thumbnail({ item }: { item: Asset }) {
   const image = useImage(
     !item.offline && photos.test(item.kind)
       ? item.id + '-' + item.modified + '-' + item.bytes
@@ -231,12 +231,13 @@ function Distribution({
 
 type Shared = { projects: Project[]; tick: number; a: Actions }
 export function Preview({
+  changed,
   id,
   close,
   projects,
   tick,
   a,
-}: { id: string; close: () => void } & Shared) {
+}: { changed?: () => void; id: string; close: () => void } & Shared) {
   const [item, set] = useState<Asset>()
   const [preview, render] = useState('')
   const [error, warn] = useState('')
@@ -280,6 +281,7 @@ export function Preview({
     busy(true)
     try {
       await change({ type: 'link', ids: [id], project, link })
+      changed?.()
       set(await invoke<Asset>('media_item', { id }))
       say(link ? '已关联，原件仍在原处' : '已解除关联，原件已保留')
     } catch (e) {

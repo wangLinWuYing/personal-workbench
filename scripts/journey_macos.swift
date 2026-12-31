@@ -4,7 +4,7 @@ import AppKit
 import WebKit
 
 let args = CommandLine.arguments
-let scenes = ["art": "lake", "home": "mist", "ticket": "glow", "draft": "stars", "switch": "lake",
+let scenes = ["folio":"mist", "proof":"lake", "art": "lake", "home": "mist", "ticket": "glow", "draft": "stars", "switch": "lake",
               "memory": "mist", "small": "stars", "hidden": "lake", "empty": "glow"]
 guard args.count >= 2, let scene = scenes[args[1]] else {
     print("Choose one of", scenes.keys.sorted(), "and optionally a PNG path")

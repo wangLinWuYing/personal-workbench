@@ -401,11 +401,13 @@ export function stamp(t: number) {
   return new Date(t * 1000).toLocaleString('zh-CN', { hour12: false })
 }
 export function Detail({
+  changed,
   toggle = false,
   row,
   projects,
   close,
 }: {
+  changed?: () => void
   toggle?: boolean
   row: Entry
   projects: Project[]
@@ -437,6 +439,7 @@ export function Detail({
             : { type: 'update', id, revision, title, detail },
         { seen: impact?.map((x) => x.id) ?? [], selected },
       )
+      changed?.()
       close()
     } catch (e) {
       warn(String(e))

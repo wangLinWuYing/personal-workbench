@@ -16,8 +16,10 @@ import { phase, scenes, type Scene } from '../memory/calendar'
 import { NextStop } from './Ticket'
 import { Railway } from './Railway'
 
+import Folio from '../memory/Folio'
 let sessionScene: Scene = 'auto'
 export function Journey({
+  projects,
   p,
   a,
   scope,
@@ -26,6 +28,7 @@ export function Journey({
   ticket,
   handled,
 }: {
+  projects: Project[]
   p?: Project
   a: Actions
   scope: string | null
@@ -34,6 +37,7 @@ export function Journey({
   ticket?: string
   handled: () => void
 }) {
+  const [book, open] = useState<Date>()
   const now = useLocalClock()
   const [mode, set] = useState<Scene>(sessionScene)
   const scene = mode === 'auto' ? phase(now.getHours()) : mode
@@ -126,9 +130,18 @@ export function Journey({
       </div>
       {p && showWeek && (
         <Week
+          browse={() => open(now)}
           now={now}
           scope={scope}
           choose={(date) => a.memory(scope, false, date)}
+        />
+      )}
+      {book && (
+        <Folio
+          date={book}
+          projects={scope ? projects.filter((x) => x.id === scope) : projects}
+          a={a}
+          close={() => open(undefined)}
         />
       )}
     </div>

@@ -34,11 +34,13 @@ export function Week({
   now,
   scope,
   selected,
+  browse,
   choose,
 }: {
   now: Date
   scope: string | null
   selected?: string
+  browse?: () => void
   choose: (date: string) => void
 }) {
   const { days, edges } = weekEnding(now)
@@ -52,10 +54,21 @@ export function Week({
       <div
         title={error || '按发现时间统计，每格两小时。选择日期查看当天记录。'}
       >
-        <b>
-          <ChartNoAxesColumn size={15} />
-          七日足迹
-        </b>
+        {browse ? (
+          <button
+            style={{ padding: 0, color: 'var(--accent)', fontWeight: 600 }}
+            className="browse-week"
+            title="七日足迹 · 翻看作品集"
+            onClick={browse}
+          >
+            七日作品集 ↗
+          </button>
+        ) : (
+          <b>
+            <ChartNoAxesColumn size={15} />
+            七日足迹
+          </b>
+        )}
         <small>
           {error
             ? '读取失败'

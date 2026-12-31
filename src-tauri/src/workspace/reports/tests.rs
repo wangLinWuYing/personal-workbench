@@ -60,6 +60,7 @@ fn allow(ws: &Workspace, part: &Part, service: Service) -> Selection {
     };
     save_grant(&ws.store().unwrap(), &g).unwrap();
     Selection {
+        only: None,
         project: g.project,
         extras: vec![],
     }
@@ -313,10 +314,31 @@ fn preview_ticket_binds_period_supplement_and_project() {
         &store,
         &r,
         &Selection {
+            only: None,
             project: r.parts[1].project.clone(),
             extras: vec![]
         },
         &input.ticket
     )
     .is_err());
+}
+
+#[test]
+fn portfolio_cannot_broaden_a_selection_or_mix_projects() {
+    let (ws, r) = fixture();
+    let mut selection = allow(&ws, &r.parts[0], Service::Local);
+    let id = view(&ws, &r, &selection).refs[0].id.clone();
+    let other = view(&ws, &r, &allow(&ws, &r.parts[1], Service::Local)).refs[0]
+        .id
+        .clone();
+    let s = ws.store().unwrap();
+    s.db.execute("INSERT INTO memory_entries(id,project,kind,source,title,detail,observed) VALUES('x',?,'note','manual','决定','private',?)",params![selection.project,now()]).unwrap();
+    selection.only = Some(vec![id.clone()]);
+    let input = prepare(&s, &r.period, &selection).unwrap();
+    assert_eq!(input.facts.len(), 1);
+    assert_eq!(input.refs[0].id, id);
+    for ids in [vec![], vec![other], vec![id.clone(), id]] {
+        selection.only = Some(ids);
+        assert!(prepare(&s, &r.period, &selection).is_err());
+    }
 }
