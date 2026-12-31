@@ -40,6 +40,7 @@ const projects = [
   }
 })
 let space = { active: '05', previous: '07', projects }
+let moved = false
 const files = ['群山分层.sketch', '湖畔草稿.pdf', '行程.md']
 const entries = [
   '确认封面配色，下一步细化路线图',
@@ -169,6 +170,25 @@ window.__TAURI_INTERNALS__ = {
       case 'reports':
         if (args.command.type !== 'portfolio') throw Error('unexpected report')
         return true
+      case 'placement': {
+        const { action } = args.request
+        if (action === 'apply' || action === 'undo') moved = action === 'apply'
+        return {
+          trusted: TEST !== 'denied',
+          message: moved ? '已恢复，可在退出前撤销' : '已撤销',
+          rows: ['手册.indd', '湖畔草稿.pdf', '地图'].map((name, i) => ({
+            key: String(i),
+            revision: '1',
+            source: '日常排版',
+            name,
+            undo: moved && i < 2,
+            frame:
+              i === 2
+                ? null
+                : { x: i * 0.64, y: 0, w: i ? 0.36 : 0.64, h: 1, screen: 'A' },
+          })),
+        }
+      }
       case 'media_item':
         return {
           id: args.id,
@@ -195,11 +215,34 @@ window.__TAURI_INTERNALS__ = {
           },
         ]
       case 'media_views':
-        return []
+        return [
+          [
+            '最近的参考稿',
+            {
+              project: '05',
+              smart: 'week',
+              search: '稿',
+              group: null,
+              by: 'kind',
+            },
+          ],
+        ]
       case 'media_view':
         return {
+          matches: files.length,
+          sources: [{ id: 'a', path: '/旅途', count: 3 }],
+          groups: [
+            {
+              key: 'a',
+              name: '参考稿',
+              count: 3,
+              bytes: 311100000,
+              offline: 0,
+            },
+          ],
           items: files.map((name, i) => ({
             id: i + '',
+            bytes: 30000,
             name,
             kind: ['SKETCH', 'PDF', 'MD'][i],
             projects: [],
@@ -217,7 +260,9 @@ window.__TAURI_INTERNALS__ = {
       case 'media_change':
       case 'app_icon':
       case 'media_file':
-        return ''
+        return cmd === 'media_file' && args.action === 'preview'
+          ? 'error:请在原应用内查看'
+          : ''
       default:
         throw Error('unexpected ' + cmd)
     }
@@ -263,6 +308,53 @@ async function ready() {
         'scope leak',
       )
     }
+  }
+  if (TEST === 'place' || TEST === 'denied') {
+    assert(
+      !calls.some(([cmd]) => cmd === 'placement'),
+      'layout read on startup',
+    )
+    find('.open-layout').click()
+    await pause(150)
+    assert(
+      document.querySelectorAll('.place-map i').length === 2,
+      'missing preview',
+    )
+    if (TEST === 'denied')
+      assert(find('.restore-place').disabled, 'unexpected access')
+    else {
+      find('.restore-place').click()
+      await pause(150)
+      assert(moved && find('.undo-place'), 'undo missing')
+      find('.undo-place').click()
+      await pause(150)
+      assert(!moved && !find('.undo-place'), 'undo failed')
+      find('.restore-place').click()
+      await pause(100)
+      assert(
+        calls
+          .filter(([cmd]) => cmd === 'placement')
+          .every(([, args]) => args.project === ids[0]),
+        'wrong project',
+      )
+    }
+  }
+  if (TEST === 'views') {
+    const library = Array.from(document.querySelectorAll('nav button')).find(
+      (b) => b.textContent.includes('素材库'),
+    )
+    library.click()
+    await pause(250)
+    find('.media-views span button').click()
+    await pause(320)
+    const q = calls.filter(([cmd]) => cmd === 'media_view').at(-1)[1].query
+    assert(
+      q.project === '05' &&
+        q.search === '稿' &&
+        q.by === 'kind' &&
+        q.smart === 'week',
+      'lost view scope',
+    )
   }
   if (TEST === 'art') {
     find('.media-tile').click()

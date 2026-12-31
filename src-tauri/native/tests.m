@@ -25,6 +25,18 @@ static int captureChecks = 0;
 
 static void checkDeniedPermissions(void) {
     assert(!wb_trusted());
+    assert(!wb_place("/tmp/fixture", "", 0, ""));
+    CGRect left = CGRectMake(-1440, 30, 1440, 870);
+    CGRect primary = CGRectMake(0, 28, 1280, 720);
+    CGRect ratio = CGRectMake(0.5, 0, 0.5, 1);
+    assert(CGRectEqualToRect(deskFit(left,ratio),CGRectMake(-720,30,720,870)));
+    assert(CGRectEqualToRect(deskFit(primary,ratio),CGRectMake(640,28,640,720)));
+    assert(CGRectEqualToRect(deskFit(primary,CGRectMake(-.2,.4,1.8,2)),primary));
+    for (int i=-20;i<20;i++) {
+        CGRect frame = deskFit(left,CGRectMake(i*.2,i*.05,.25,.7));
+        assert(CGRectContainsRect(left,frame));
+    }
+    puts("Window placement, monitor fallback geometry and denied access checks passed");
     NSURL *target = [NSURL fileURLWithPath:@"/tmp/workbench-test.txt"];
     assert(inspect((id)[LiveFixture new], target, NO) == Unknown);
     assert(wb_windows(getpid(), "fixture", 0) == NULL);

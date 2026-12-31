@@ -10,7 +10,7 @@ pub fn launch(target: &Target, previous: Option<&str>, force: bool) -> Outcome {
         .and_then(|_| platform::open(target, previous, force))
         .unwrap_or_else(Outcome::failed)
 }
-pub use platform::{choose, presence, reveal, thumbnail, trusted};
+pub use platform::{choose, place, presence, reveal, thumbnail, trusted};
 
 #[cfg(target_os = "macos")]
 mod platform {
@@ -23,6 +23,12 @@ mod platform {
         fn wb_reveal(path: *const c_char);
         fn wb_trusted() -> bool;
         fn wb_free(ptr: *mut c_char);
+        fn wb_place(
+            path: *const c_char,
+            app: *const c_char,
+            kind: c_int,
+            saved: *const c_char,
+        ) -> *mut c_char;
         fn wb_presence(path: *const c_char, app: *const c_char, kind: c_int) -> c_int;
         fn wb_open(
             path: *const c_char,
@@ -76,6 +82,23 @@ mod platform {
         unsafe { take(wb_choose(mode)) }
     }
 
+    pub fn place(t: &Target, saved: &str) -> Answer<String> {
+        let path = cstring(&t.path)?;
+        let app = cstring(t.app.as_deref().unwrap_or_default())?;
+        let saved = cstring(saved)?;
+        let kind = match t.kind {
+            Kind::App => 2,
+            Kind::Folder => 3,
+            Kind::Project | Kind::File => 0,
+            _ => return Err("此目标不支持窗口布局".into()),
+        };
+        unsafe { take(wb_place(path.as_ptr(), app.as_ptr(), kind, saved.as_ptr())) }?.ok_or_else(
+            || {
+                "无法唯一匹配可调整的普通窗口，或应用拒绝调整。请检查窗口是否已打开、可见且未全屏。"
+                    .into()
+            },
+        )
+    }
     pub fn presence(t: &Target) -> Option<bool> {
         let path = cstring(&t.path).ok()?;
         let app = cstring(t.app.as_deref().unwrap_or_default()).ok()?;
@@ -131,6 +154,9 @@ mod platform {
     }
     pub fn choose(_: Kind) -> Answer<Option<String>> {
         Err("此平台的文件选择器尚未接入".into())
+    }
+    pub fn place(_: &Target, _: &str) -> Answer<String> {
+        Err("此平台尚未接入窗口布局".into())
     }
     pub fn presence(_: &Target) -> Option<bool> {
         None

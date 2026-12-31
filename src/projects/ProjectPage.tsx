@@ -1,3 +1,4 @@
+import { Placement } from './Placement'
 import { useState } from 'react'
 import {
   ArrowUpRight,
@@ -99,6 +100,7 @@ export function ResumeButton({ p, a }: ViewProps) {
         临时打开…
         <ChevronDown size={13} />
       </button>
+      <Placement key={p.id} p={p} a={a} />
       <span className="truncate" title={description(p)}>
         {description(p)}
       </span>

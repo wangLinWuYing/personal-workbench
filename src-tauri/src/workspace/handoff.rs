@@ -28,12 +28,12 @@ pub enum Request {
     },
 }
 #[derive(Serialize, Clone)]
-struct Choice {
-    key: String,
-    name: String,
-    source: String,
+pub(super) struct Choice {
+    pub key: String,
+    pub name: String,
+    pub source: String,
     #[serde(skip)]
-    target: Target,
+    pub target: Target,
 }
 #[derive(Serialize)]
 struct Pin {
@@ -98,7 +98,7 @@ fn check(c: Option<&Choice>, old: &Stored) -> Pin {
 }
 type Attached = (String, String, Vec<Stored>);
 impl Store {
-    fn options(&self, id: &str) -> Answer<Vec<Choice>> {
+    pub(super) fn targets(&self, id: &str, include_media: bool) -> Answer<Vec<Choice>> {
         let p = self.get(id)?;
         let mut all = Vec::new();
         let mut seen = HashSet::new();
@@ -130,6 +130,9 @@ impl Store {
                 }
             }
         }
+        if !include_media {
+            return Ok(all);
+        }
         let mut q=self.db.prepare("SELECT m.asset,p.path FROM media_links m JOIN media_paths p ON p.asset=m.asset JOIN media_roots r ON r.id=p.source WHERE m.project=?1 ORDER BY r.problem IS NOT NULL,p.modified DESC,p.path").map_err(error)?;
         let mut rows = q.query([id]).map_err(error)?;
         let mut assets = HashSet::<String>::new();
@@ -149,6 +152,9 @@ impl Store {
             )
         }
         Ok(all)
+    }
+    fn options(&self, id: &str) -> Answer<Vec<Choice>> {
+        self.targets(id, true)
     }
     fn attached(&self, id: &str) -> Answer<Option<Attached>> {
         self.get(id)?;

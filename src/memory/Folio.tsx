@@ -137,6 +137,10 @@ export default function Folio({ date, projects, a, close }: Props) {
       confirm(await send<Input>('preview', { selection, period }))
       return
     }
+    if (proof.project !== p.id) {
+      confirm(undefined)
+      throw Error('项目已切换，请重新检查内容')
+    }
     const id = await send<string>('create', { period, projects: [p.id] })
     await send('generate', { id, selection, ticket: proof.ticket })
     const report = await send<Report>('read', { id })

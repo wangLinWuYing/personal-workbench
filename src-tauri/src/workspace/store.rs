@@ -109,6 +109,7 @@ impl Store {
         super::memory::init(&db)?;
         super::reports::init(&db)?;
         super::layout::init(&db)?;
+        super::placement::init(&db)?;
         let active: Option<String> = db
             .query_row(
                 "SELECT project FROM current_project WHERE singleton=1",

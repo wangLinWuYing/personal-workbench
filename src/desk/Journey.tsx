@@ -138,6 +138,7 @@ export function Journey({
       )}
       {book && (
         <Folio
+          key={scope ?? 'all'}
           date={book}
           projects={scope ? projects.filter((x) => x.id === scope) : projects}
           a={a}

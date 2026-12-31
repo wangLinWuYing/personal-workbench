@@ -308,6 +308,7 @@ fn main() {
             workspace::memory::drafts::read_drafts,
             workspace::memory::drafts::write_draft,
             workspace::handoff::ticket,
+            workspace::placement::placement,
             workspace::memory::memory_card,
             workspace::memory::memory_week,
             workspace::memory::memory_view,

@@ -1,6 +1,7 @@
 fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         println!("cargo:rerun-if-changed=native/mac.m");
+        println!("cargo:rerun-if-changed=native/placement.h");
         println!("cargo:rerun-if-changed=native/terminal.h");
         println!("cargo:rerun-if-changed=native/center.m");
         println!("cargo:rustc-link-arg=-Wl,-weak_framework,ScreenCaptureKit");

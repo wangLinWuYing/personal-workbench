@@ -1,4 +1,4 @@
-// AppKit bridge. Only the picker runs on the main thread. All responses are
+// AppKit bridge. Picker and screen geometry use the main thread. All responses are
 // copied; no AppKit ownership or native window data crosses the FFI boundary.
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
@@ -338,3 +338,5 @@ void wb_reveal(const char *path) {
         });
     }
 }
+
+#import "placement.h"
