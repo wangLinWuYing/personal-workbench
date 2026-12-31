@@ -22,7 +22,7 @@
   --window: #363955;
   --title: #282845;
   --subtitle: #535474;
-  --cta: #534abe;
+  --cta: #2b5b78;
   position: relative;
   isolation: isolate;
   height: 174px;
@@ -286,13 +286,13 @@
 }
 .week button:hover,
 .week .today {
-  background: #f1f1ff;
+  background: #eaf1f5;
   color: var(--accent);
 }
 .week button[aria-pressed='true'] {
-  background: #e9ebff;
-  box-shadow: inset 0 0 0 1px #aeaff2;
-  color: #473dc2;
+  background: #e1ecf2;
+  box-shadow: inset 0 0 0 1px #a6c4d6;
+  color: #2b5b78;
 }
 .week button span {
   display: flex;
@@ -318,24 +318,24 @@
   max-width: 7px;
 }
 .week :is(.today, button:hover, button[aria-pressed='true']) .bars {
-  color: #6057cf;
+  color: #2b5b78;
 }
 .memo-item .return-project {
   align-self: center;
   padding: 7px;
-  color: #686e97;
+  color: #5b6973;
 }
 .memo-item .return-project:hover {
-  background: #e9eaff;
+  background: #e7f0f5;
   color: var(--accent);
 }
 .memo-item .return-project svg {
   display: block;
 }
 .scope-projects [aria-current='true'] {
-  background: #eeedff;
-  border-color: #c6c6ee;
-  color: #433db2;
+  background: #e7f0f5;
+  border-color: #b4cedd;
+  color: #2b5b78;
 }
 @media (max-width: 1000px) {
   .week button {
