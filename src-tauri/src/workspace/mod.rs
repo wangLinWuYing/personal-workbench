@@ -1,3 +1,4 @@
+pub mod backup_preview;
 pub mod backups;
 pub mod center;
 pub mod handoff;

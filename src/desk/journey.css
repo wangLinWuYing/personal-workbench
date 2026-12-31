@@ -672,3 +672,26 @@
 .ticket textarea {
   min-height: 74px;
 }
+
+.carry .reconnect {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 5px 14px;
+  background: #edf4f4;
+  border-left: 3px solid #407282;
+  padding: 12px;
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+.reconnect span {
+  color: #52676d;
+  font-size: 12px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.reconnect button {
+  grid-area: 1/2/3/3;
+  color: #2b5b78;
+  font-size: 12px;
+}

@@ -47,3 +47,32 @@
 .backup-confirm p {
   color: #575f76;
 }
+
+.backup-totals {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 14px 0 6px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.backup-totals tr {
+  border-bottom: 1px solid var(--line);
+}
+.backup-totals th,
+.backup-totals td {
+  text-align: right;
+  padding: 7px;
+}
+.backup-totals th:first-child {
+  text-align: left;
+}
+.backup-totals tbody tr:last-child {
+  color: var(--accent);
+  background: #f2f6f6;
+}
+.backup-confirm .backup-loss {
+  border-left: 2px solid #a84d2e;
+  padding-left: 10px;
+  color: #903b22;
+  overflow-wrap: anywhere;
+}

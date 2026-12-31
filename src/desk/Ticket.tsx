@@ -51,7 +51,6 @@ export function NextStop({
   a: Actions
   now: Date
 }) {
-  const [selected, choose] = useState<string[]>([])
   useEffect(() => {
     if (requested) {
       show(true)
@@ -59,9 +58,12 @@ export function NextStop({
     }
   }, [requested, handled])
   const [visible, show] = useState(false)
+  const [sending, send] = useState(false)
   const [error, warn] = useState('')
   const field = useRef<HTMLTextAreaElement>(null)
-  const { draft, set, busy, save, status } = useTicketDraft(p.id)
+  const { draft, set, busy, save, status, selected, choose } = useTicketDraft(
+    p.id,
+  )
   useEffect(() => {
     if (visible) field.current?.focus()
   }, [visible])
@@ -69,8 +71,7 @@ export function NextStop({
     if (!draft.trim() || busy) return
     warn('')
     try {
-      await save(selected)
-      choose([])
+      await save()
       show(false)
       a.tell('已加入「' + p.name + '」的待办')
     } catch (e) {
@@ -79,16 +80,19 @@ export function NextStop({
   }
   async function sendToCalendarTodo() {
     const text = draft.trim()
-    if (!text || busy) return
+    if (!text || busy || sending) return
+    send(true)
     warn('')
     try {
       const title = `[${p.name}] ${text}`
       await invoke('open_suite_url', {
         url: `calendartodo://add?title=${encodeURIComponent(title)}`,
       })
-      a.tell('已发送到 CalendarTodo 待办')
+      a.tell('已请求添加，请在 CalendarTodo 中确认')
     } catch (e) {
       warn(String(e))
+    } finally {
+      send(false)
     }
   }
   return (
@@ -102,7 +106,10 @@ export function NextStop({
         }}
       >
         <Ticket size={15} />
-        下一站{draft.trim() && <i aria-label="有未保存的待办" />}
+        下一站
+        {(draft.trim() || selected.length > 0) && (
+          <i aria-label="有未保存的待办" />
+        )}
       </button>
       {visible && (
         <Modal
@@ -139,6 +146,7 @@ export function NextStop({
           <div className="sheet-body">
             <LastStop p={p} a={a} />
             <Carry
+              key={p.id}
               project={p.id}
               selected={selected}
               set={choose}
@@ -172,12 +180,12 @@ export function NextStop({
             )}
             <div className="inline">
               <small className="grow">
-                {draft ? status + ' · ' : ''}⌘ / Ctrl + Enter
+                {draft || selected.length ? status + ' · ' : ''}⌘ / Ctrl + Enter
               </small>
               <button
                 type="button"
-                disabled={busy || !draft.trim()}
-                title="联动素序 CalendarTodo，将此条直接加入系统待办"
+                disabled={sending || busy || !draft.trim()}
+                title="仅发送项目名和待办正文，关联资料留在本机"
                 onClick={() => void sendToCalendarTodo()}
               >
                 发到日历待办

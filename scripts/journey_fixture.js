@@ -55,13 +55,15 @@ const entries = [
   observed: ts - 2000 - i * 10000,
   project: ids[i],
 }))
-if (TEST === 'folio' || TEST === 'proof')
+if (['folio', 'proof', 'longfolio'].includes(TEST))
   entries.push({
     ...entries[0],
     id: 'd',
     title: '决定',
     detail: '用靛青色印封面，山脊留白。',
   })
+if (TEST === 'longfolio')
+  entries[entries.length - 1].detail = '长文'.repeat(3100) + '末尾原文'
 if (TEST === 'small')
   projects[1].name = '一间小店 · 品牌设计以及移动端产品工作流方案'.repeat(5)
 if (TEST === 'empty') {
@@ -81,6 +83,52 @@ window.__TAURI_INTERNALS__ = {
     calls.push([cmd, args])
     switch (cmd) {
       case 'ticket':
+        if (TEST === 'trips') {
+          const old = args.request.note === 'before'
+          return {
+            options: [],
+            messages: [],
+            note: old ? 'before' : 'current',
+            detail: old ? '画第一版' : '交付终稿',
+            older: old ? null : 'before',
+            newer: old ? 'current' : null,
+            pins: [
+              {
+                name: old ? '草稿.pdf' : '终稿.pdf',
+                state: '可补开',
+                key: old ? 'a' : 'b',
+              },
+            ],
+          }
+        }
+        if (TEST === 'reconnect') {
+          const connected = calls.some(
+            ([cmd, a]) => cmd === 'ticket' && a.request.type === 'reconnect',
+          )
+          return {
+            options: [],
+            note: 'todo',
+            detail: '封面配色再校一遍。',
+            messages: ['位置已更新'],
+            pins: connected
+              ? [
+                  {
+                    name: '暮色.pdf',
+                    state: '可补开',
+                    key: 'new',
+                    changed: true,
+                  },
+                ]
+              : [
+                  {
+                    name: '暮色.pdf',
+                    state: '已移动',
+                    key: 'old',
+                    proposal: { path: '/旅途/终稿/暮色.pdf', key: 'new' },
+                  },
+                ],
+          }
+        }
         return {
           options: [{ name: '路线图.pdf', source: '项目素材', key: 'route' }],
           pins:
@@ -101,11 +149,48 @@ window.__TAURI_INTERNALS__ = {
           messages: ['已打开'],
         }
       case 'read_drafts':
-        return []
+        return TEST === 'packed'
+          ? [
+              {
+                project: '05',
+                ticket: true,
+                title: '待办',
+                detail: '明早接着画',
+                keys: ['route', 'expired'],
+              },
+            ]
+          : []
       case 'write_draft':
         return null
+      case 'focus_session': {
+        const r = args.request
+        const prev = space.focus
+        if (r.type !== 'start' && (!prev || prev.token !== r.token))
+          throw Error('stale timer')
+        const focus =
+          r.type === 'start'
+            ? {
+                token: 'running',
+                project: r.project,
+                task: r.task,
+                remaining: 1500,
+                since: ts - 40,
+              }
+            : r.type === 'pause'
+              ? { ...prev, token: 'paused', remaining: 1453, since: null }
+              : r.type === 'resume'
+                ? { ...prev, token: 'completed', since: ts - 1500 }
+                : undefined
+        space = { ...space, focus }
+        return
+      }
       case 'snapshot':
-        return { shortcut: true, windows: ['main'], workspace: space }
+        return {
+          history: [],
+          shortcut: true,
+          windows: ['main'],
+          workspace: space,
+        }
       case 'desk_layout':
         return {
           mode: 'global',
@@ -167,7 +252,39 @@ window.__TAURI_INTERNALS__ = {
             )
             .map((e) => ({ ...e, observed: args.query.from + 46000 })),
         }
+      case 'open_suite_url':
+        if (TEST !== 'suite') throw Error('unexpected external launch')
+        if (calls.filter(([k]) => k === 'open_suite_url').length === 1)
+          throw Error('没有安装日历')
+        return
+      case 'compare_backup': {
+        if (calls.filter(([k]) => k === 'compare_backup').length === 1)
+          throw Error('备份不完整')
+        const current = {
+          projects: 4,
+          notes: 20,
+          pending: 5,
+          reports: 2,
+          drafts: 3,
+          focus: true,
+        }
+        return {
+          current,
+          saved: { ...current, drafts: 0, focus: false, notes: 12, pending: 4 },
+          removed: 1,
+          added: 1,
+          examples: [projects[0].name],
+        }
+      }
+      case 'backups':
+        if (TEST === 'restore')
+          return {
+            items: [{ id: 'v7', kind: 'manual', at: ts, bytes: 69000 }],
+            version: 7,
+          }
+        return { items: [], pending: null, version: 7 }
       case 'reports':
+        if (args.command.type === 'portfolioHtml') return false
         if (args.command.type !== 'portfolio') throw Error('unexpected report')
         return true
       case 'placement': {
@@ -280,12 +397,184 @@ async function ready() {
   sel.dispatchEvent(new Event('change', { bubbles: true }))
   await pause(120)
   assert(find('.landscape.' + SCENE), 'scene not applied')
-  if (TEST === 'folio' || TEST === 'proof') {
+  if (['focus', 'timer'].includes(TEST)) {
+    const click = async (selector, text = '') => {
+      const b = [...document.querySelectorAll(selector)].find((b) =>
+        b.textContent.includes(text),
+      )
+      if (!b) throw Error('missing timer ' + selector + ' ' + text)
+      b.click()
+      await pause(120)
+    }
+    const modal = '.focus-dialog button'
+    await click('.focus-trigger')
+    const input = find('.focus-dialog input')
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    ).set.call(input, '校对湖畔一章')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await pause(50)
+    await click(modal, '开始 25')
+    await click(modal, '暂停计时')
+    await click(modal, '收起')
+    await click('.projects-nav button', projects[1].name)
+    await click('.focus-trigger')
+    assert(
+      space.active === '07' &&
+        find('.focus-owner').textContent.includes(projects[0].name) &&
+        find('.minute-dial').textContent.includes('24:13') &&
+        find('.focus-task').textContent === '校对湖畔一章',
+      'lost focus owner',
+    )
+    assert(
+      find('main>header').scrollWidth <= find('main>header').clientWidth + 1,
+      'header overflow',
+    )
+    if (TEST === 'focus') {
+      await click(modal, '回到项目')
+      assert(space.active === '05', 'return to focus owner')
+      await click('.focus-trigger')
+      await click(modal, '放弃本次')
+      await click(modal, '返回')
+      await click(modal, '继续计时')
+      await click(modal, '记入工作记忆')
+      assert(
+        !space.focus &&
+          !find('.focus-dialog') &&
+          calls
+            .filter(([k]) => k === 'focus_session')
+            .map(([, a]) => a.request.type)
+            .join() === 'start,pause,resume,record',
+        'incorrect timer controls',
+      )
+    }
+    assert(
+      !calls.some(([k]) => k === 'open_suite_url' || k === 'launch_project'),
+      'timer external side effect',
+    )
+  }
+  if (TEST === 'trips') {
+    const click = async (sel, text = '') => {
+      const button = [...document.querySelectorAll(sel)].find((b) =>
+        b.textContent.includes(text),
+      )
+      if (!button || button.disabled) throw Error('missing trip ' + text)
+      button.click()
+      await pause(120)
+    }
+    await click('.ticket-link')
+    await click('.saved-trip button', '更早一张')
+    assert(
+      find('.saved-trip').innerText.includes('草稿.pdf'),
+      'wrong older trip',
+    )
+    await click('.fill-missing')
+    const req = calls.find(
+      ([k, a]) => k === 'ticket' && a.request.type === 'open',
+    )[1].request
+    assert(
+      req.note === 'before' &&
+        req.keys.join() === 'a' &&
+        find('.saved-trip').innerText.includes('画第一版'),
+      'lost selected trip',
+    )
+    await click('.saved-trip button', '更近一张')
+    assert(
+      find('.saved-trip').innerText.includes('终稿.pdf'),
+      'wrong recent trip',
+    )
+  }
+  if (TEST === 'restore') {
+    ;[...document.querySelectorAll('.tools-nav button')]
+      .find((b) => b.textContent.includes('窗口与权限'))
+      .click()
+    await pause(150)
+    const click = async (label) => {
+      const b = [...document.querySelectorAll('.backup-card button')].find(
+        (b) => b.textContent.trim() === label,
+      )
+      if (!b) throw Error('no backup button ' + label)
+      b.click()
+      await pause(100)
+    }
+    await click('恢复')
+    assert(
+      find('.backup-confirm').innerText.includes('备份不完整') &&
+        !find('.backup-confirm').innerText.includes('退出并在下次打开时恢复'),
+      'failed preview still actionable',
+    )
+    await click('重新对比')
+    assert(
+      find('.backup-loss').innerText.includes(projects[0].name) &&
+        find('.backup-confirm').innerText.includes(
+          '3 份本机草稿和当前专注计时',
+        ) &&
+        find('.backup-totals').innerText.includes('12'),
+      'missing backup warning',
+    )
+    await click('取消')
+    assert(
+      !find('.backup-confirm') &&
+        !calls.some(
+          ([k, a]) => k === 'backups' && a.command.type === 'restore',
+        ),
+      'restored on cancel',
+    )
+    await click('恢复')
+  }
+  if (TEST === 'suite') {
+    const sent = () =>
+      calls.filter(([k]) => k === 'open_suite_url').map(([, a]) => a.url)
+    const cal = 'calendartodo://today',
+      clip = 'clipstack://pause?minutes=25'
+    ;[...document.querySelectorAll('.tools-nav button')]
+      .find((b) => b.textContent.includes('窗口与权限'))
+      .click()
+    await pause(140)
+    assert(!sent().length, 'unrequested suite launch')
+    find('.start-suite').click()
+    await pause(120)
+    assert(
+      sent().join() === [cal, clip].join() &&
+        find('.suite-results').innerText.includes('没有安装日历'),
+      'partial failure',
+    )
+    find('.suite-results button').click()
+    await pause(100)
+    assert(
+      sent().join() === [cal, clip, cal].join() &&
+        !find('.suite-results button') &&
+        find('.suite-results').children.length === 2,
+      'duplicate retry',
+    )
+  }
+  if (['folio', 'proof', 'longfolio'].includes(TEST)) {
     find('.browse-week').click()
     await pause(250)
     find('.folio-line input').click()
     find('.folio-art input').click()
     await pause(50)
+    if (TEST === 'longfolio') {
+      find('.proof').click()
+      await pause(80)
+      const direct = [...document.querySelectorAll('.folio button')].find((b) =>
+        b.textContent.includes('送到墨写'),
+      )
+      assert(
+        direct.disabled && document.body.innerText.includes('保留全文'),
+        'silent truncation',
+      )
+      find('.folio .primary').click()
+      await pause(100)
+      assert(
+        calls
+          .filter(([k]) => k === 'reports')
+          .at(-1)[1]
+          .command.body.includes('末尾原文'),
+        'missing tail',
+      )
+    }
     if (TEST === 'proof') {
       find('[aria-label="下个项目"]').click()
       await pause(230)
@@ -295,6 +584,28 @@ async function ready() {
       await pause(80)
       find('.exclude').click()
       await pause(80)
+      const htmlButton = [...document.querySelectorAll('.folio button')].find(
+        (b) => b.textContent.includes('导出 HTML'),
+      )
+      htmlButton.click()
+      await pause(100)
+      const html = calls.filter(([k]) => k === 'reports').at(-1)[1].command
+      assert(
+        html.type === 'portfolioHtml' &&
+          html.pages.length === 2 &&
+          html.pages.every(
+            (p) =>
+              p.items.length === 1 &&
+              !('id' in p) &&
+              Object.keys(p.items[0]).sort().join() === 'body,label',
+          ) &&
+          !/靛青|路线图|Example/.test(JSON.stringify(html.pages)),
+        'unexpected HTML content',
+      )
+      assert(
+        document.body.innerText.includes('已取消保存'),
+        'missing cancellation',
+      )
       find('.folio .primary').click()
       await pause(120)
       const body = calls.filter(([key]) => key === 'reports').at(-1)[1]
@@ -374,6 +685,79 @@ async function ready() {
     assert(
       !find('.week') && !calls.some((x) => x[0] === 'memory_week'),
       'hidden history read',
+    )
+  }
+  if (TEST === 'reconnect') {
+    find('.ticket-link').click()
+    await pause(160)
+    assert(
+      find('.reconnect').innerText.includes('终稿') && !find('.fill-missing'),
+      'implicit reconnect',
+    )
+    find('.reconnect button').click()
+    await pause(200)
+    const req = calls.filter(([c]) => c === 'ticket').map(([, a]) => a.request)
+    assert(
+      req.some(
+        (r) =>
+          r.type === 'reconnect' &&
+          r.key === 'old' &&
+          r.note === 'todo' &&
+          r.replacement === 'new',
+      ) && !req.some((r) => r.type === 'open'),
+      'unexpected launch',
+    )
+    assert(find('.fill-missing') && !find('.reconnect'), 'stale proposal')
+  }
+  if (TEST === 'packed') {
+    const click = async (selector) => {
+      find(selector).click()
+      await pause(100)
+    }
+    await click('.ticket-link')
+    assert(
+      find('dialog textarea').value === '明早接着画' &&
+        find('.carry [role=alert]'),
+      'rehydrate stale draft',
+    )
+    await click('.carry [role=alert] button')
+    await click('.carry summary')
+    assert(find('.carry-list input').checked, 'lost valid selection')
+    await click('dialog .sheet-title button')
+    await click('.projects-nav button:nth-child(2)')
+    await click('.ticket-link')
+    await click('.carry summary')
+    assert(
+      !find('.carry-list input').checked && !find('dialog textarea').value,
+      'leaked choices',
+    )
+    await click('.carry-list input')
+    const saved = calls.filter(([c]) => c === 'write_draft').at(-1)[1].draft
+    assert(
+      saved.project === '07' && !saved.detail && saved.keys.join() === 'route',
+      'attachment-only persistence',
+    )
+    await click('.carry-list input')
+    await click('dialog .sheet-title button')
+    await click('.projects-nav button')
+    await click('.ticket-link')
+    await click('.carry summary')
+    assert(
+      find('.carry-list input').checked && !find('.carry [role=alert]'),
+      'lost choice on return',
+    )
+    await click('dialog .primary')
+    const submitted = calls
+      .filter(([c, args]) => c === 'ticket' && args.request.type === 'save')
+      .at(-1)[1]
+    assert(
+      submitted.project === '05' && submitted.request.keys.join() === 'route',
+      'stale choice submitted',
+    )
+    await click('.ticket-link')
+    assert(
+      !find('.carry-list input').checked && !find('dialog textarea').value,
+      'submitted choices retained',
     )
   }
   if (TEST === 'ticket' || TEST === 'draft') {

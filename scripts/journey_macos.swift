@@ -4,14 +4,40 @@ import AppKit
 import WebKit
 
 let args = CommandLine.arguments
-let scenes = ["views":"mist", "place":"mist", "denied":"glow", "folio":"mist", "proof":"lake", "art": "lake", "home": "mist", "ticket": "glow", "draft": "stars", "switch": "lake",
-              "memory": "mist", "small": "stars", "hidden": "lake", "empty": "glow"]
+let scenes = [
+    "art": "lake",
+    "denied": "glow",
+    "draft": "stars",
+    "empty": "glow",
+    "focus": "lake",
+    "folio": "mist",
+    "hidden": "lake",
+    "home": "mist",
+    "longfolio": "mist",
+    "memory": "mist",
+    "packed": "lake",
+    "place": "mist",
+    "proof": "lake",
+    "reconnect": "lake",
+    "restore": "mist",
+    "small": "stars",
+    "suite": "mist",
+    "switch": "lake",
+    "ticket": "glow",
+    "timer": "mist",
+    "trips": "lake",
+    "views": "mist",
+]
+if args.count == 2 && args[1] == "--list" {
+    for scene in scenes.keys.sorted() { print(scene) }
+    exit(0)
+}
 guard args.count >= 2, let scene = scenes[args[1]] else {
     print("Choose one of", scenes.keys.sorted(), "and optionally a PNG path")
     exit(2)
 }
 let test = args[1]
-let small = ["draft", "memory", "small"].contains(test)
+let small = ["draft", "memory", "small", "suite", "focus", "timer", "restore"].contains(test)
 let frame = NSRect(x: 0, y: 0, width: small ? 880 : 1170, height: small ? 640 : 845)
 let app = NSApplication.shared
 app.setActivationPolicy(.prohibited)

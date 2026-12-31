@@ -18,6 +18,73 @@ type Item = {
   at: number
   bytes: number
 }
+type Counts = {
+  projects: number
+  notes: number
+  pending: number
+  reports: number
+  drafts: number
+  focus: boolean
+}
+type Comparison = {
+  current: Counts
+  saved: Counts
+  removed: number
+  added: number
+  examples: string[]
+}
+function Differences({ comparison: c }: { comparison: Comparison }) {
+  return (
+    <>
+      <table className="backup-totals">
+        <thead>
+          <tr>
+            <th>项目库</th>
+            <th>项目</th>
+            <th>手动记录</th>
+            <th>未完成待办</th>
+            <th>报告</th>
+          </tr>
+        </thead>
+        <tbody>
+          {(
+            [
+              ['当前', c.current],
+              ['恢复后', c.saved],
+            ] as const
+          ).map(([name, v]) => (
+            <tr key={name}>
+              <th scope="row">{name}</th>
+              <td>{v.projects}</td>
+              <td>{v.notes}</td>
+              <td>{v.pending}</td>
+              <td>{v.reports}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <small>手动记录含待办。数量相同的内容也可能不同。</small>
+      {c.removed > 0 && (
+        <p className="backup-loss">
+          将移除 {c.removed} 个项目配置，包括
+          {c.examples.map((n) => '「' + n + '」').join('、')}。
+        </p>
+      )}
+      {c.added > 0 && <p>将恢复当前库中没有的 {c.added} 个项目配置。</p>}
+      {(c.current.drafts > 0 || c.current.focus) && (
+        <p className="backup-loss" role="alert">
+          {[
+            c.current.drafts > 0 && c.current.drafts + ' 份本机草稿',
+            c.current.focus && '当前专注计时',
+          ]
+            .filter(Boolean)
+            .join('和')}
+          将丢失，恢复前备份也不保留。请先保存需要的内容。
+        </p>
+      )}
+    </>
+  )
+}
 type View = { items: Item[]; message: string | null; version: number }
 type Choice = { type: 'restore' | 'delete'; item: Item }
 const labels = {
@@ -33,7 +100,31 @@ export function Backups() {
   const [choice, ask] = useState<Choice>()
   const [error, warn] = useState('')
   const [verified, verify] = useState('')
+  const [comparison, compare] = useState<Comparison>()
   const ticket = useRef(0)
+  async function preview(item: Item) {
+    const n = ++ticket.current
+    ask({ type: 'restore', item })
+    working('compare')
+    compare(undefined)
+    warn('')
+    try {
+      const result = await invoke<Comparison>('compare_backup', { id: item.id })
+      if (n === ticket.current) compare(result)
+    } catch (e) {
+      if (n === ticket.current) warn(String(e))
+    } finally {
+      if (n === ticket.current) working('')
+    }
+  }
+  function cancel() {
+    if (busy && busy !== 'compare') return
+    ticket.current++
+    working('')
+    warn('')
+    compare(undefined)
+    ask(undefined)
+  }
   async function run(
     type: 'list' | 'create' | 'verify' | 'restore' | 'delete',
     id?: string,
@@ -42,13 +133,20 @@ export function Backups() {
     working(type)
     warn('')
     try {
-      const next = await invoke<View>('backups', { command: { type, id } })
+      const command =
+        type === 'restore'
+          ? { type, id, expected: comparison?.current }
+          : { type, id }
+      const next = await invoke<View>('backups', { command })
       if (n !== ticket.current) return
       show(next)
       ask(undefined)
       if (type === 'verify') verify(id!)
     } catch (e) {
-      if (n === ticket.current) warn(String(e))
+      if (n === ticket.current) {
+        warn(String(e))
+        if (type === 'restore') compare(undefined)
+      }
     } finally {
       if (n === ticket.current) working('')
     }
@@ -118,13 +216,7 @@ export function Backups() {
                 </>
               )}
             </button>
-            <button
-              disabled={!!busy}
-              onClick={() => {
-                warn('')
-                ask({ type: 'restore', item })
-              }}
-            >
+            <button disabled={!!busy} onClick={() => void preview(item)}>
               恢复
             </button>
             <button
@@ -151,8 +243,8 @@ export function Backups() {
       <details>
         <summary>备份范围和恢复方式</summary>
         <p>
-          备份不含项目原件、活动日志、钥匙串密钥或授权。为遵守 90
-          天保留期限，备份只收录最近 83
+          备份不含草稿、专注计时、项目原件、活动日志、钥匙串密钥或授权。为遵守
+          90 天保留期限，备份只收录最近 83
           天的自动记录，手动笔记和报告不限日期。备份未加密。
         </p>
         <p>
@@ -163,12 +255,7 @@ export function Backups() {
       {choice && (
         <Modal
           title={restore ? '恢复本机备份' : '删除本机备份'}
-          close={() => {
-            if (!busy) {
-              warn('')
-              ask(undefined)
-            }
-          }}
+          close={cancel}
           style="backup-confirm"
         >
           <div className="sheet-body">
@@ -177,6 +264,10 @@ export function Backups() {
             </b>
             {restore ? (
               <>
+                {busy === 'compare' && (
+                  <p role="status">正在校验备份并对比项目库…</p>
+                )}
+                {comparison && <Differences comparison={comparison} />}
                 <p>
                   确认后工作台将退出。下次打开时，会先备份当前项目库，再替换为这个版本。请先保存未完成的编辑。
                 </p>
@@ -195,26 +286,30 @@ export function Backups() {
           )}
           <div className="sheet-actions">
             <span className="grow" />
-            <button
-              disabled={!!busy}
-              onClick={() => {
-                warn('')
-                ask(undefined)
-              }}
-            >
+            <button disabled={!!busy && busy !== 'compare'} onClick={cancel}>
               取消
             </button>
-            <button
-              className={restore ? 'primary' : 'destructive'}
-              disabled={!!busy}
-              onClick={() => run(choice.type, choice.item.id)}
-            >
-              {busy
-                ? '正在处理…'
-                : restore
-                  ? '退出并在下次打开时恢复'
-                  : '确认删除'}
-            </button>
+            {restore && !comparison ? (
+              <button
+                className="primary"
+                disabled={!!busy}
+                onClick={() => void preview(choice.item)}
+              >
+                {busy ? '正在对比…' : '重新对比'}
+              </button>
+            ) : (
+              <button
+                className={restore ? 'primary' : 'destructive'}
+                disabled={!!busy}
+                onClick={() => run(choice.type, choice.item.id)}
+              >
+                {busy
+                  ? '正在处理…'
+                  : restore
+                    ? '退出并在下次打开时恢复'
+                    : '确认删除'}
+              </button>
+            )}
           </div>
         </Modal>
       )}

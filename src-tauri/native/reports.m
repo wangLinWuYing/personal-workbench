@@ -51,11 +51,11 @@ char *wb_report_key(void) {
     }
 }
 
-int wb_save_report(const char *body) {
+int wb_save_report(const char *body, bool html) {
     @autoreleasepool {
         NSSavePanel *panel = [NSSavePanel savePanel];
-        panel.nameFieldStringValue = [[NSString stringWithUTF8String:body] hasPrefix:@"# 七日作品集"] ? @"七日作品集.md" : @"工作报告.md";
-        panel.allowedContentTypes = @[[UTType typeWithFilenameExtension:@"md"]];
+        panel.nameFieldStringValue = html ? @"七日作品集.html" : [[NSString stringWithUTF8String:body] hasPrefix:@"# 七日作品集"] ? @"七日作品集.md" : @"工作报告.md";
+        panel.allowedContentTypes = html ? @[UTTypeHTML] : @[[UTType typeWithFilenameExtension:@"md"]];
         if ([panel runModal] != NSModalResponseOK) return 0;
         return [[NSString stringWithUTF8String:body] writeToURL:panel.URL atomically:YES encoding:NSUTF8StringEncoding error:NULL] ? 1 : -1;
     }

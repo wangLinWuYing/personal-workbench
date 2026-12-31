@@ -1,6 +1,7 @@
 mod bridge;
 mod engine;
 mod history;
+mod portfolio;
 #[cfg(test)]
 mod tests;
 
@@ -513,6 +514,10 @@ pub enum Command {
     Cancel {
         project: String,
     },
+    PortfolioHtml {
+        range: String,
+        pages: Vec<portfolio::Page>,
+    },
     Portfolio {
         body: String,
     },
@@ -543,8 +548,20 @@ pub async fn reports(window: WebviewWindow, app: AppHandle, command: Command) ->
             jobs.cancel(&project)?;
             return Ok(Value::Null);
         }
-        Command::Portfolio { .. } | Command::Key { .. } | Command::Export { .. } => {
+        Command::PortfolioHtml { .. }
+        | Command::Portfolio { .. }
+        | Command::Key { .. }
+        | Command::Export { .. } => {
+            let html = matches!(command, Command::PortfolioHtml { .. });
             let (body, remove) = match command {
+                Command::PortfolioHtml { range, pages } => {
+                    let doc = portfolio::render(&range, &pages)?;
+                    // WebView2 retains its download flow until a native picker is available.
+                    #[cfg(not(target_os = "macos"))]
+                    return Ok(Value::String(doc));
+                    #[cfg(target_os = "macos")]
+                    (Some(doc), false)
+                }
                 Command::Portfolio { body } => {
                     if body.len() > 1024 * 1024
                         || !body.starts_with("# 七日作品集")
@@ -567,7 +584,7 @@ pub async fn reports(window: WebviewWindow, app: AppHandle, command: Command) ->
             let key_edit = body.is_none();
             let (tx, rx) = tokio::sync::oneshot::channel();
             app.run_on_main_thread(move || {
-                let _ = tx.send(bridge::dialog(body, remove));
+                let _ = tx.send(bridge::dialog(body, remove, html));
             })
             .map_err(error)?;
             let done = rx.await.map_err(error)??;

@@ -1,7 +1,7 @@
 pub mod references;
 pub(super) mod scan;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 use super::{
     model::{id, Kind, Target},
     native, paths,

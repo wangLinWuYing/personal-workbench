@@ -7,7 +7,7 @@ mod mac {
     extern "C" {
         fn wb_report_key() -> *mut c_char;
         fn wb_key_edit(remove: bool) -> i32;
-        fn wb_save_report(body: *const c_char) -> i32;
+        fn wb_save_report(body: *const c_char, html: bool) -> i32;
         fn wb_free(value: *mut c_char);
     }
     pub(in crate::workspace::reports) fn key() -> Answer<String> {
@@ -25,17 +25,20 @@ mod mac {
     pub(in crate::workspace::reports) fn dialog(
         body: Option<String>,
         remove: bool,
+        html: bool,
     ) -> Answer<bool> {
+        let saving = body.is_some();
         let code = if let Some(body) = body {
             let text = CString::new(body).map_err(error)?;
-            unsafe { wb_save_report(text.as_ptr()) }
+            unsafe { wb_save_report(text.as_ptr(), html) }
         } else {
             unsafe { wb_key_edit(remove) }
         };
         match code {
             1 => Ok(true),
             0 => Ok(false),
-            _ => Err("未能完成操作，请检查钥匙串权限、密钥格式或保存位置".into()),
+            _ if saving => Err("文件未保存，请检查保存位置和可用空间".into()),
+            _ => Err("请检查钥匙串权限或密钥格式".into()),
         }
     }
 }
@@ -46,6 +49,6 @@ pub(super) fn key() -> Answer<String> {
     Err("此平台尚未接入凭据库".into())
 }
 #[cfg(not(target_os = "macos"))]
-pub(super) fn dialog(_: Option<String>, _: bool) -> Answer<bool> {
+pub(super) fn dialog(_: Option<String>, _: bool, _: bool) -> Answer<bool> {
     Err("此平台暂不支持".into())
 }

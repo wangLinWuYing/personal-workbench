@@ -56,18 +56,21 @@ fn timestamp(t: std::io::Result<std::time::SystemTime>) -> u64 {
         .map(|d| d.as_millis() as u64)
         .unwrap_or_default()
 }
+#[cfg(not(unix))]
+pub(in crate::workspace) fn identity(_: &fs::Metadata, path: &str) -> String {
+    path.into()
+}
+
+#[cfg(unix)]
 pub(in crate::workspace) fn identity(meta: &fs::Metadata, path: &str) -> String {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if meta.ino() != 0 {
-            return format!(
-                "{}:{}:{}",
-                meta.dev(),
-                meta.ino(),
-                timestamp(meta.created())
-            );
-        }
+    use std::os::unix::fs::MetadataExt;
+    if meta.ino() != 0 {
+        return format!(
+            "{}:{}:{}",
+            meta.dev(),
+            meta.ino(),
+            timestamp(meta.created())
+        );
     }
     path.into()
 }

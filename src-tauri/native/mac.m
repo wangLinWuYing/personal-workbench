@@ -7,6 +7,14 @@
 
 void wb_free(char *value) { free(value); }
 
+bool wb_open_suite(const char *url) {
+    @autoreleasepool {
+        NSURL *target = [NSURL URLWithString:[NSString stringWithUTF8String:url]];
+        NSWorkspace *workspace = NSWorkspace.sharedWorkspace;
+        return target && [workspace URLForApplicationToOpenURL:target] && [workspace openURL:target];
+    }
+}
+
 char *wb_choose(int kind) {
     @autoreleasepool {
         NSOpenPanel *panel = [NSOpenPanel openPanel];

@@ -1,3 +1,4 @@
+import { Suite } from './Suite'
 import { Backups } from './Backups'
 import { useRef, useState, type ReactNode } from 'react'
 import { invoke } from '@tauri-apps/api/core'
@@ -256,87 +257,18 @@ export function Lab({
     tell(next ? '已显示「应用中心（后台服务与端口监控）」' : '已隐藏后台服务监控，界面恢复精简模式')
   }
 
-  const openSuite = async (url: string, name: string) => {
-    try {
-      await invoke('open_suite_url', { url })
-      tell('已打开 ' + name)
-    } catch (e) {
-      tell(String(e))
-    }
-  }
-
   let detail: ReactNode = null
   if (page === 'windows')
     detail = (
       <>
         <Backups />
-        <Card title="素序 · SuSuite 生态应用">
-          <p className="hint" style={{ paddingTop: 4 }}>
-            工作台是「素序 1 + 4」本地效率生态的中枢，单装即可用；装齐兄弟应用后可一键直达，数据全部只留在你本机。
-          </p>
-          <div className="buttons" style={{ flexWrap: 'wrap', paddingBottom: 10 }}>
-            <button onClick={() => void openSuite('clipstack://open', 'ClipStack')}>
-              打开 ClipStack
-              <ArrowUpRight size={14} />
-            </button>
-            <button onClick={() => void openSuite('calendartodo://today', 'CalendarTodo')}>
-              打开 CalendarTodo
-              <ArrowUpRight size={14} />
-            </button>
-            <button onClick={() => void openSuite('markwrite://focus?enabled=0', '墨写 MarkWrite')}>
-              打开 墨写 MarkWrite
-              <ArrowUpRight size={14} />
-            </button>
-            <button onClick={() => void openSuite('activitylogger://dashboard', '素时账本')}>
-              打开 素时账本
-              <ArrowUpRight size={14} />
-            </button>
-            <button
-              onClick={() =>
-                void openSuite(
-                  `activitylogger://log?project=${encodeURIComponent(
-                    data.workspace?.active
-                      ? (data.workspace.projects.find((p) => p.id === data.workspace?.active)?.name ?? '个人工作台')
-                      : '个人工作台',
-                  )}&minutes=25`,
-                  '素时账本（已记 25 分钟）',
-                )
-              }
-            >
-              向素时账本记 25 分钟
-              <ArrowUpRight size={14} />
-            </button>
-            <button
-              className="primary"
-              onClick={async () => {
-                try {
-                  await invoke('open_suite_url', { url: 'calendartodo://today' })
-                  await invoke('open_suite_url', { url: 'clipstack://pause?minutes=25' })
-                  tell('已开启 25 分钟专注仪式：日程已就位，ClipStack 静默免打扰 25 分钟')
-                } catch (e) {
-                  tell(String(e))
-                }
-              }}
-            >
-              开启 25 分钟专注仪式
-              <ArrowUpRight size={14} />
-            </button>
-          </div>
-          <p className="hint" style={{ paddingTop: 2 }}>
-            一键场景联动套餐（自动同步所有运行中的素序应用开关）：
-          </p>
-          <div className="buttons" style={{ flexWrap: 'wrap', paddingBottom: 10 }}>
-            <button onClick={() => void openSuite('activitylogger://preset?mode=writer', '写作者套餐')}>
-              写作者套餐
-            </button>
-            <button onClick={() => void openSuite('activitylogger://preset?mode=office', '上班族套餐')}>
-              上班族套餐
-            </button>
-            <button onClick={() => void openSuite('activitylogger://preset?mode=quiet', '安静单品模式')}>
-              安静单品模式
-            </button>
-          </div>
-        </Card>
+        <Suite
+          key={data.workspace?.active}
+          project={
+            data.workspace?.projects.find((p) => p.id === data.workspace?.active)
+              ?.name ?? '个人工作台'
+          }
+        />
         <Card title="界面精简与开发者选项">
           <Row
             icon={Activity}

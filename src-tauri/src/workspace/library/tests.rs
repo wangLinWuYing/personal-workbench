@@ -2,12 +2,12 @@ use super::*;
 use crate::workspace::tests::{draft, selected, store, Temp};
 use std::fs;
 
-pub(super) fn register(s: &mut Store, dir: &Path) {
+pub(in crate::workspace) fn register(s: &mut Store, dir: &Path) {
     let item = paths::pick(dir).unwrap();
     s.choices.register(&item);
     s.add_source(&item.path).unwrap();
 }
-pub(super) fn refresh(s: &mut Store) {
+pub(in crate::workspace) fn refresh(s: &mut Store) {
     let scanner = Scanner::default();
     for source in s.sources(false).unwrap() {
         let result = scanner.walk(&source.path).unwrap();

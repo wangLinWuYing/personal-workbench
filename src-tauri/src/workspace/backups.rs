@@ -1,4 +1,5 @@
 use super::{
+    backup_preview::Counts,
     model::{id, now},
     store::Store,
     Workspace,
@@ -109,6 +110,20 @@ pub(super) struct Vault {
     message: Option<String>,
 }
 struct Scratch(PathBuf);
+impl Scratch {
+    fn create(path: PathBuf) -> Answer<(Self, File)> {
+        let mut options = File::options();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        // Arm cleanup only after create_new succeeds: never delete an existing file.
+        let writer = options.open(&path).map_err(error)?;
+        Ok((Self(path), writer))
+    }
+}
 impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.0);
@@ -174,19 +189,21 @@ impl Vault {
         Ok(self.dir.join(key))
     }
     fn snapshot(&self, db: &Connection, kind: &str) -> Answer<String> {
+        self.snapshot_with_sync(db, kind, File::sync_all)
+    }
+    fn snapshot_with_sync(
+        &self,
+        db: &Connection,
+        kind: &str,
+        sync: impl FnOnce(&File) -> std::io::Result<()>,
+    ) -> Answer<String> {
         self.check_dir()?;
         check(db)?;
         let at = now();
         let nonce = id();
-        let tmp = Scratch(self.dir.join(format!(".{nonce}.partial")));
-        let mut options = File::options();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        options.open(&tmp.0).map_err(error)?;
+        let path = self.dir.join(format!(".{nonce}.partial"));
+        let (tmp, initial) = Scratch::create(path)?;
+        drop(initial);
         {
             let mut dest = Connection::open(&tmp.0).map_err(error)?;
             copy(db, &mut dest)?;
@@ -199,6 +216,7 @@ impl Vault {
                 "center_grants",
                 "pending_restore",
                 "local_drafts",
+                "focus_session",
             ] {
                 if dest.table_exists(None, table).map_err(error)? {
                     dest.execute(&format!("DELETE FROM {table}"), [])
@@ -221,11 +239,35 @@ impl Vault {
                 .map_err(error)?;
             check(&dest)?;
         }
-        File::open(&tmp.0)
-            .and_then(|f| f.sync_all())
-            .map_err(error)?;
+        // Windows FlushFileBuffers needs write access, and SQLite must not share
+        // an open writable handle during VACUUM; reopen after SQLite closes.
+        let writer = File::options().write(true).open(&tmp.0).map_err(error)?;
+        sync(&writer).map_err(|e| format!("备份写入磁盘失败，未生成新备份。{e}"))?;
+        drop(writer);
         let key = format!("{kind}.{at}.{nonce}.{}.sqlite3", digest(&tmp.0)?);
-        fs::rename(&tmp.0, self.dir.join(&key)).map_err(error)?;
+        let target = self.dir.join(&key);
+        #[cfg(windows)]
+        {
+            let mut last = None;
+            for attempt in 0..15 {
+                match fs::rename(&tmp.0, &target) {
+                    Ok(()) => {
+                        last = None;
+                        break;
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && attempt < 14 => {
+                        last = Some(e);
+                        std::thread::sleep(std::time::Duration::from_millis(40));
+                    }
+                    Err(e) => return Err(error(e)),
+                }
+            }
+            if let Some(e) = last {
+                return Err(error(e));
+            }
+        }
+        #[cfg(not(windows))]
+        fs::rename(&tmp.0, &target).map_err(error)?;
         Ok(key)
     }
     fn verified(&self, key: &str) -> Answer<Connection> {
@@ -259,14 +301,18 @@ impl Vault {
             .map_err(error)?;
         Ok(())
     }
-    fn restore(&self, db: &mut Connection, key: &str) -> Answer<()> {
+    pub(super) fn candidate(&self, key: &str) -> Answer<Store> {
         let saved = self.verified(key)?;
         let mut candidate = Connection::open_in_memory().map_err(error)?;
         copy(&saved, &mut candidate)?;
         let store = Store::new(candidate)?;
-        store.db.execute_batch("DELETE FROM center_grants; DELETE FROM report_grants; DELETE FROM pending_restore; DELETE FROM local_drafts;").map_err(error)?;
+        store.db.execute_batch("DELETE FROM center_grants; DELETE FROM report_grants; DELETE FROM pending_restore; DELETE FROM local_drafts; DELETE FROM focus_session;").map_err(error)?;
         check(&store.db)?;
         super::reports::validate_history(&store.db)?;
+        Ok(store)
+    }
+    fn restore(&self, db: &mut Connection, key: &str) -> Answer<()> {
+        let store = self.candidate(key)?;
         self.snapshot(db, "rollback")?;
         copy(&store.db, db)
     }
@@ -314,7 +360,7 @@ pub enum Command {
     Create {},
     Verify { id: String },
     Delete { id: String },
-    Restore { id: String },
+    Restore { id: String, expected: Counts },
 }
 #[derive(Serialize)]
 pub struct Overview {
@@ -343,7 +389,8 @@ pub async fn backups(window: WebviewWindow, app: AppHandle, command: Command) ->
             Command::Delete { id } => {
                 fs::remove_file(vault.locate(&id)?).map_err(error)?;
             }
-            Command::Restore { id } => {
+            Command::Restore { id, expected } => {
+                expected.recheck(&store)?;
                 // Once queued, do not let a later listing failure prevent exit.
                 let view = Overview {
                     items: vault.items()?,
@@ -398,8 +445,99 @@ mod tests {
             .unwrap();
         store.db.execute("INSERT INTO memory_entries(id,project,kind,source,title,detail,observed) VALUES('n',?1,'note','manual','待办','保留笔记',1)",[&p]).unwrap();
         store.db.execute("INSERT INTO local_drafts(project,ticket,title,detail) VALUES(?1,0,'笔记','私密草稿')",[&p]).unwrap();
+        store
+            .db
+            .execute(
+                "INSERT INTO focus_session VALUES(1,'test',?1,'保密任务',600,NULL)",
+                [&p],
+            )
+            .unwrap();
         (store, vault)
     }
+
+    #[test]
+    fn comparison_checks_real_restore_without_mutating_or_exposing_drafts() {
+        use crate::workspace::backup_preview::Comparison;
+        let dir = Temp::new();
+        let (store, vault) = sample(&dir.0);
+        let key = vault.snapshot(&store.db, "manual").unwrap();
+        let saved = vault.candidate(&key).unwrap();
+        let view = Comparison::compare(&store, &saved).unwrap();
+        assert!(view.current.focus && !view.saved.focus);
+        assert_eq!((view.current.drafts, view.saved.drafts), (1, 0));
+        assert_eq!((view.current.pending, view.saved.notes), (1, 1));
+        let json = serde_json::to_string(&view).unwrap();
+        assert!(
+            !json.contains("保密任务") && !json.contains("私密草稿") && !json.contains("保留笔记")
+        );
+        view.current.recheck(&store).unwrap();
+        store.db.execute("DELETE FROM local_drafts", []).unwrap();
+        assert!(view.current.recheck(&store).is_err());
+        let none = Store::new(Connection::open_in_memory().unwrap()).unwrap();
+        let removed = Comparison::compare(&store, &none).unwrap();
+        assert_eq!(
+            (removed.removed, removed.added, removed.examples.len()),
+            (1, 0, 1)
+        );
+        assert_eq!(Comparison::compare(&none, &saved).unwrap().added, 1);
+        assert_eq!(count(&store.db, "pending_restore"), 0);
+        assert_eq!(vault.items().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn scratch_creation_collision_never_removes_someone_elses_file() {
+        let dir = Temp::new();
+        let path = dir.0.join(".existing.partial");
+        fs::write(&path, b"keep").unwrap();
+        assert!(Scratch::create(path.clone()).is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"keep");
+    }
+
+    #[test]
+    fn snapshot_sync_has_write_access_and_preserves_the_finished_database() {
+        let dir = Temp::new();
+        let (store, vault) = sample(&dir.0);
+        let mut flushed = None;
+        let key = vault
+            .snapshot_with_sync(&store.db, "manual", |file| {
+                // macOS permits sync_all on a read-only descriptor. Setting the
+                // existing length also checks write access without changing bytes.
+                let len = file.metadata()?.len();
+                assert!(len > 0);
+                file.set_len(len)?;
+                file.sync_all()?;
+                flushed = Some(len);
+                Ok(())
+            })
+            .unwrap();
+        let item = vault.items().unwrap().pop().unwrap();
+        assert_eq!(Some(item.bytes), flushed);
+        let saved = vault.verified(&key).unwrap();
+        assert_eq!(count(&saved, "memory_entries"), 1);
+        assert_eq!(count(&saved, "focus_session"), 0);
+        assert_eq!(count(&store.db, "focus_session"), 1);
+        assert_eq!(count(&saved, "local_drafts"), 0);
+        assert_eq!(count(&store.db, "local_drafts"), 1);
+    }
+
+    #[test]
+    fn snapshot_sync_failure_keeps_previous_backup_and_cleans_partial() {
+        let dir = Temp::new();
+        let (store, vault) = sample(&dir.0);
+        let previous = vault.snapshot(&store.db, "manual").unwrap();
+        let failure = vault
+            .snapshot_with_sync(&store.db, "rollback", |_| {
+                Err(std::io::Error::other("fixture flush failure"))
+            })
+            .unwrap_err();
+        assert!(failure.contains("fixture flush failure"));
+        assert_eq!(fs::read_dir(&vault.dir).unwrap().count(), 1);
+        vault.verified(&previous).unwrap();
+        assert_eq!(count(&store.db, "local_drafts"), 1);
+        assert_eq!(count(&store.db, "center_grants"), 1);
+        check(&store.db).unwrap();
+    }
+
     #[test]
     fn v6_to_v7_restore_and_rollback_keep_resume_history_and_tasks_by_id() {
         use crate::workspace::{
@@ -569,6 +707,7 @@ mod tests {
             "center_grants",
             "pending_restore",
             "local_drafts",
+            "focus_session",
         ] {
             assert_eq!(count(&store.db, t), 0);
         }

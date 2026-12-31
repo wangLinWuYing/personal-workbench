@@ -40,7 +40,9 @@ function excerpt(row: Entry): Piece {
   }
 }
 function print(p: Project, page: Page) {
-  const lines = page.items.map((x) => '- **' + x.label + '**　' + plain(x.body))
+  const lines = page.items.map(
+    (x) => '- **' + plain(x.label) + '**　' + plain(x.body),
+  )
   return [
     '## ' + plain(p.name),
     page.copy ? plain(page.copy) : '',
@@ -48,6 +50,23 @@ function print(p: Project, page: Page) {
   ]
     .filter(Boolean)
     .join('\n\n')
+}
+function printChatText(
+  range: string,
+  book: Project[],
+  pages: Record<string, Page>,
+) {
+  const clean = (s: string) => s.replace(/\s+/g, ' ').trim()
+  const blocks = book.map((p, idx) => {
+    const page = pages[p.id]
+    const head = `${idx + 1}. ${clean(p.name)}`
+    const copy = page.copy ? `   ${clean(page.copy)}` : ''
+    const items = page.items.map(
+      (x) => `   · [${clean(x.label)}] ${clean(x.body)}`,
+    )
+    return [head, copy, ...items].filter(Boolean).join('\n')
+  })
+  return [`【七日工作同步 · ${range}】`, ...blocks].join('\n\n')
 }
 export default function Folio({ date, projects, a, close }: Props) {
   const [index, go] = useState(0)
@@ -89,6 +108,44 @@ export default function Folio({ date, projects, a, close }: Props) {
     '# 七日作品集　' + range,
     ...book.map((x) => print(x, pages[x.id])),
   ].join('\n\n')
+  const chatBody = printChatText(range, book, pages)
+  const tooLong = body.length > 6000
+  async function copyChatText() {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(chatBody)
+    } else {
+      const ta = document.createElement('textarea')
+      ta.value = chatBody
+      document.body.appendChild(ta)
+      ta.select()
+      document.execCommand('copy')
+      ta.remove()
+    }
+    say('已复制群聊纯文本，可直接粘贴到微信 / 企微 / 飞书')
+  }
+  async function saveHtml() {
+    const result = await send<boolean | string>('portfolioHtml', {
+      range,
+      pages: book.map(({ id, name }) => ({
+        name,
+        copy: pages[id].copy,
+        items: pages[id].items.map(({ label, body }) => ({ label, body })),
+      })),
+    })
+    if (typeof result !== 'string') {
+      say(result ? '已保存 HTML 汇报单' : '已取消保存')
+      return
+    }
+    const url = URL.createObjectURL(
+      new Blob([result], { type: 'text/html;charset=utf-8' }),
+    )
+    const link = document.createElement('a')
+    link.href = url
+    link.download = '七日作品集-' + range.replace(/\s+/g, '') + '.html'
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(url), 30000)
+    say('已请求下载，请在下载目录确认文件')
+  }
   const selection = {
     project: p.id,
     extras: [],
@@ -193,6 +250,7 @@ export default function Folio({ date, projects, a, close }: Props) {
       <div inert={busy} className="sheet-body" key={preview ? 'preview' : p.id}>
         {preview ? (
           <>
+            {tooLong && <p>正文超过墨写直送上限，请导出 Markdown 保留全文。</p>}
             <p>只导出下方文字。素材仅列名称，勾选内容仅在本次翻阅保留。</p>
             {book.map((x) => (
               <article key={x.id}>
@@ -346,15 +404,14 @@ export default function Folio({ date, projects, a, close }: Props) {
               继续编辑
             </button>
             <button
-              disabled={busy || !book.length}
+              disabled={busy || !book.length || tooLong}
               title="将当前作品集正文直接送到素序「墨写 MarkWrite」继续排版与导出"
               onClick={() =>
                 run(async () => {
-                  const clipped = body.slice(0, 6000)
                   await invoke('open_suite_url', {
-                    url: `markwrite://append?text=${encodeURIComponent(clipped)}&source=${encodeURIComponent('素序工作台')}`,
+                    url: `markwrite://append?text=${encodeURIComponent(body)}&source=${encodeURIComponent('素序工作台')}`,
                   })
-                  say('已送到墨写')
+                  say('已请求在墨写中打开，请在墨写中确认')
                 })
               }
             >
@@ -362,37 +419,14 @@ export default function Folio({ date, projects, a, close }: Props) {
             </button>
             <button
               disabled={busy || !book.length}
-              title="导出可直接发给团队或客户、双击浏览器即看的素瓷单页离线 HTML 汇报单"
-              onClick={() => {
-                const esc = (s: string) =>
-                  s
-                    .replace(/&/g, '&amp;')
-                    .replace(/</g, '&lt;')
-                    .replace(/>/g, '&gt;')
-                    .replace(/"/g, '&quot;')
-                const sections = book
-                  .map((proj) => {
-                    const pg = pages[proj.id]
-                    const itemsHtml = pg.items
-                      .map(
-                        (it) =>
-                          `<li><span class="tag">${esc(it.label)}</span><span>${esc(it.body)}</span></li>`,
-                      )
-                      .join('')
-                    const intro = pg.copy ? `<p class="intro">${esc(pg.copy)}</p>` : ''
-                    return `<section class="card"><h2>${esc(proj.name)}</h2>${intro}<ul>${itemsHtml}</ul></section>`
-                  })
-                  .join('')
-                const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>七日作品集 · ${esc(range)}</title><style>body{margin:0;background:#F7F5F0;color:#1B1C1E;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;line-height:1.7;padding:40px 20px}.wrap{max-width:760px;margin:0 auto}header{border-bottom:1px solid rgba(27,28,30,.1);padding-bottom:18px;margin-bottom:24px}.bar{width:44px;height:4px;background:#2B5B78;border-radius:2px;margin-bottom:12px}h1{margin:0;font-size:28px;font-weight:600;letter-spacing:-.02em}.meta{color:#5C5E64;font-size:14px;margin-top:6px}.card{background:#FFF;border:1px solid rgba(27,28,30,.08);border-radius:14px;padding:22px 24px;margin-bottom:16px}h2{margin:0 0 10px;font-size:18px;color:#2B5B78}.intro{margin:0 0 12px;color:#45474D;font-size:14.5px}ul{list-style:none;margin:0;padding:0}li{display:flex;gap:10px;padding:8px 0;border-top:1px solid rgba(27,28,30,.06);font-size:14.5px}li:first-child{border-top:none}.tag{flex:none;font-size:12px;font-weight:600;color:#2B5B78;background:rgba(43,91,120,.1);padding:2px 8px;border-radius:99px;height:fit-content}footer{margin-top:28px;color:#7E8087;font-size:12.5px;text-align:center}</style></head><body><div class="wrap"><header><div class="bar"></div><h1>七日作品集</h1><div class="meta">${esc(range)} · 共 ${book.length} 个项目</div></header>${sections}<footer>由 素序工作台（Personal Workbench）本机离线生成</footer></div></body></html>`
-                const blob = new Blob([html], { type: 'text/html;charset=utf-8' })
-                const url = URL.createObjectURL(blob)
-                const link = document.createElement('a')
-                link.href = url
-                link.download = `七日作品集-${range.replace(/\s+/g, '')}.html`
-                link.click()
-                URL.revokeObjectURL(url)
-                say('已下载素瓷离线 HTML 汇报单')
-              }}
+              title="无 Markdown 符号，直接粘贴到微信、企业微信、飞书或钉钉群聊"
+              onClick={() => run(copyChatText)}
+            >
+              复制群聊纯文本
+            </button>
+            <button
+              disabled={busy || !book.length}
+              onClick={() => run(saveHtml)}
             >
               导出 HTML 汇报单
             </button>
@@ -401,7 +435,11 @@ export default function Folio({ date, projects, a, close }: Props) {
               disabled={busy || !book.length}
               onClick={() =>
                 run(async () => {
-                  if (await send<boolean>('portfolio', { body })) say('已导出')
+                  say(
+                    (await send<boolean>('portfolio', { body }))
+                      ? '已导出 Markdown'
+                      : '已取消保存',
+                  )
                 })
               }
             >

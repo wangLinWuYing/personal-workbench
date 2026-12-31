@@ -1,0 +1,59 @@
+.focus-trigger[data-running='true'] {
+  color: var(--accent);
+  background: #e4eef2;
+  font-variant-numeric: tabular-nums;
+}
+.desk-dialog.focus-dialog[open] {
+  width: min(410px, calc(100vw - 64px));
+  background: #fcfaf5;
+}
+.focus-owner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+.focus-owner button {
+  flex-shrink: 0;
+}
+.minute-dial {
+  position: relative;
+  height: 212px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+  margin: 20px auto;
+}
+.minute-dial svg {
+  position: absolute;
+  width: 212px;
+  height: 212px;
+}
+.minute-dial strong {
+  font:
+    48px/1.3 'Georgia',
+    serif;
+  font-variant-numeric: tabular-nums;
+}
+.minute-dial small {
+  letter-spacing: 0.15em;
+}
+.focus-dialog input {
+  width: 100%;
+}
+.focus-dialog .hint {
+  margin: 12px auto 0;
+  text-align: center;
+}
+.focus-task {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: center;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.focus-dialog .focus-discard {
+  margin-right: auto;
+}

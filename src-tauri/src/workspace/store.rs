@@ -13,6 +13,8 @@ use std::{
 #[derive(Serialize)]
 pub struct Overview {
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) focus: Option<super::memory::focus::Session>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) previous: Option<String>,
     pub active: Option<String>,
     pub projects: Vec<Summary>,
@@ -174,6 +176,7 @@ impl Store {
 
     pub fn overview(&self, full: bool) -> Answer<Overview> {
         Ok(Overview {
+            focus: if full { self.focus()? } else { None },
             previous: if full { self.previous()? } else { None },
             active: self.active.clone(),
             projects: self
@@ -288,6 +291,7 @@ impl Store {
             vec![]
         };
         Ok(Overview {
+            focus: None,
             previous: None,
             active: self.active.clone(),
             projects,

@@ -73,6 +73,13 @@ export type Project = Summary & {
   }
 }
 export type Overview<T extends Summary = Summary> = {
+  focus?: {
+    token: string
+    project: string
+    task: string
+    remaining: number
+    since: number | null
+  }
   active: string | null
   previous?: string | null
   projects: T[]

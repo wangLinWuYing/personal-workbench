@@ -1,4 +1,5 @@
 pub mod drafts;
+pub mod focus;
 mod scan;
 #[cfg(test)]
 mod tests;
@@ -18,9 +19,15 @@ use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 const KEEP: u64 = 90 * 86400;
 pub(super) fn init(db: &Connection) -> Answer<()> {
     db.execute_batch("
+        CREATE TABLE IF NOT EXISTS focus_session(
+           singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+           token TEXT NOT NULL,project TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+           task TEXT NOT NULL,remaining INTEGER NOT NULL CHECK(remaining BETWEEN 1 AND 1500),since INTEGER
+        );
         CREATE TABLE IF NOT EXISTS local_drafts(
            project TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-           ticket INTEGER NOT NULL,title TEXT NOT NULL,detail TEXT NOT NULL,PRIMARY KEY(project,ticket)
+           ticket INTEGER NOT NULL,title TEXT NOT NULL,detail TEXT NOT NULL,
+           pins TEXT NOT NULL DEFAULT '[]',PRIMARY KEY(project,ticket)
         );
         CREATE TABLE IF NOT EXISTS memory_entries(
             id TEXT PRIMARY KEY, project TEXT REFERENCES projects(id) ON DELETE SET NULL,
@@ -59,6 +66,15 @@ pub(super) fn init(db: &Connection) -> Answer<()> {
         CREATE TRIGGER IF NOT EXISTS memory_reset AFTER UPDATE OF root ON projects
         WHEN NEW.root<>OLD.root BEGIN DELETE FROM memory_state WHERE project=OLD.id; END;
     ").map_err(error)?;
+    if !db
+        .prepare("SELECT 1 FROM pragma_table_info('local_drafts') WHERE name='pins'")
+        .map_err(error)?
+        .exists([])
+        .map_err(error)?
+    {
+        db.execute_batch("ALTER TABLE local_drafts ADD COLUMN pins TEXT NOT NULL DEFAULT '[]'")
+            .map_err(error)?;
+    }
     expire(db, now())?;
     Ok(())
 }

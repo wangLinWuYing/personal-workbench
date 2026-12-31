@@ -1,4 +1,5 @@
 """Desktop smoke test with two synthetic projects and isolated, disposable targets."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -73,6 +74,36 @@ def launch(binary, data):
     return subprocess.Popen([str(binary)], env=env)
 
 
+def check_upgrade(data):
+    """The v0 fixture must be preserved once, before any v7 writes or launches."""
+    folder = data / "backups"
+    snapshots = list(folder.glob("upgrade.*.sqlite3"))
+    if len(snapshots) != 1 or any(folder.glob("*.partial")):
+        raise RuntimeError("Expected exactly one completed upgrade snapshot")
+    backup = snapshots[0]
+    digest = hashlib.sha256(backup.read_bytes()).hexdigest()
+    if not backup.name.endswith(f".{digest}.sqlite3"):
+        raise RuntimeError("Upgrade snapshot digest mismatch")
+    db = sqlite3.connect(backup.as_uri() + "?mode=ro", uri=True)
+    try:
+        if db.execute("PRAGMA user_version").fetchone() != (0,):
+            raise RuntimeError("Snapshot must precede the migration")
+        if db.execute("PRAGMA quick_check").fetchall() != [("ok",)] or db.execute(
+                "PRAGMA foreign_key_check").fetchone():
+            raise RuntimeError("Invalid upgrade snapshot")
+        rows = db.execute("""SELECT document, id=(SELECT project FROM current_project)
+                             FROM projects ORDER BY rowid""").fetchall()
+        if len(rows) != 2:
+            raise RuntimeError("Incomplete upgrade snapshot")
+        for (document, active), name in zip(rows, ["Desk Alpha", "Desk Bravo"]):
+            record = json.loads(document)
+            if record["config"]["name"] != name or active != (name == "Desk Alpha") or record["run"]:
+                raise RuntimeError("Upgrade snapshot lost original project state")
+    finally:
+        db.close()
+    return backup.name
+
+
 def check(data, interactive):
     db = sqlite3.connect((data / "workspace.sqlite3").as_uri() + "?mode=ro", uri=True)
     try:
@@ -127,6 +158,7 @@ def smoke(interactive):
         print("Candidate:", candidate, flush=True)
         print("Test directory:", data, flush=True)
         saved = None
+        snapshot = None
         for phase in ("startup", "restart"):
             start = time.monotonic()
             proc = launch(binary, data)
@@ -155,11 +187,15 @@ def smoke(interactive):
                 if proc.poll() is None:
                     proc.terminate()
                     proc.wait(timeout=10)
+            current_snapshot = check_upgrade(data)
+            if snapshot and current_snapshot != snapshot:
+                raise RuntimeError("Upgrade snapshot replaced across restart")
+            snapshot = current_snapshot
             current = check(data, interactive)
             if saved and current != saved:
                 raise RuntimeError("Project state changed across restart")
             saved = current
-        print("PASS: two projects, active selection, SQLite integrity and restart"
+        print("PASS: pre-upgrade snapshot, two projects, active selection, SQLite integrity and restart"
               + (", main and quick launch receipts" if interactive else ""))
 
 

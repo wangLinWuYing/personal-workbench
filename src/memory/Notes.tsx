@@ -70,12 +70,13 @@ export function ProjectSelect({
 }
 
 type Draft = { title: string; detail: string }
+type TicketText = { detail: string; keys: string[] }
 type Drafts = Record<string, Draft>
 function useDrafts() {
   const [drafts, set] = useState<Drafts>({})
-  const [tickets, setTickets] = useState<Record<string, string>>({})
+  const [tickets, setTickets] = useState<Record<string, TicketText>>({})
   const [saving, setSaving] = useState(false)
-  type Row = Draft & { project: string; ticket: boolean }
+  type Row = Draft & { project: string; ticket: boolean; keys?: string[] }
   const [ready, loaded] = useState(false)
   const [error, warn] = useState('')
   const [writing, mark] = useState(false)
@@ -98,7 +99,12 @@ function useDrafts() {
         )
         setTickets(
           Object.fromEntries(
-            rows.filter((d) => d.ticket).map((d) => [d.project, d.detail]),
+            rows
+              .filter((d) => d.ticket)
+              .map((d) => [
+                d.project,
+                { detail: d.detail, keys: d.keys ?? [] },
+              ]),
           ),
         )
         loaded(true)
@@ -182,12 +188,15 @@ export function DraftProvider({
 export function useTicketDraft(id: string) {
   const { tickets, setTickets, saving, setSaving, status, persist, tail } =
     useContext(DraftContext)!
-  const draft = tickets[id] ?? ''
-  const set = (text: string) => {
-    setTickets((prev) => ({ ...prev, [id]: text }))
-    persist({ project: id, ticket: true, title: '待办', detail: text })
+  const { detail: draft, keys } = tickets[id] ?? { detail: '', keys: [] }
+  const change = (detail: string, selection: string[]) => {
+    const value = { detail, keys: selection }
+    setTickets((prev) => ({ ...prev, [id]: value }))
+    persist({ project: id, ticket: true, title: '待办', ...value })
   }
-  async function save(keys: string[] = []) {
+  const set = (text: string) => change(text, keys)
+  const choose = (selection: string[]) => change(draft, selection)
+  async function save() {
     if (!draft.trim() || saving) return
     setSaving(true)
     try {
@@ -205,12 +214,12 @@ export function useTicketDraft(id: string) {
           title: '待办',
           detail: draft,
         })
-      setTickets((prev) => ({ ...prev, [id]: '' }))
+      setTickets((prev) => ({ ...prev, [id]: { detail: '', keys: [] } }))
     } finally {
       setSaving(false)
     }
   }
-  return { draft, set, busy: saving, save, status }
+  return { draft, set, busy: saving, save, status, selected: keys, choose }
 }
 
 type ComposerProps = {

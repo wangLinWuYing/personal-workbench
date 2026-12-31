@@ -47,6 +47,7 @@ import './desk/desk.css'
 import { ServiceWidget, AlertCount } from './center/Widgets'
 import './center/center.css'
 import { DraftProvider, QuickNote } from './memory/Notes'
+import { Focus } from './memory/Focus'
 import { MemoryPage } from './memory/Memory'
 import './memory/memory.css'
 import './reports/reports.css'
@@ -570,6 +571,7 @@ function App() {
             {title}
           </h1>
           <div className="buttons">
+            {p && <Focus space={space} active={p} a={actions} />}
             {p && (
               <QuickNote
                 projects={space.projects}
