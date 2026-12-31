@@ -333,6 +333,12 @@ export function Lab({
               </button>
             }
           />
+          <Row
+            icon={Command}
+            title="素序五款应用无冲突快捷键参考"
+            desc="ClipStack 快速粘贴 ⌥Space · CalendarTodo 贴边日历 ⌥C · 工作台快捷切换 ⌥W · 所有单品均可在各自设置中自定义。"
+            extra={<Dot on={true}>v2.1</Dot>}
+          />
         </Card>
         <Card title="窗口复用测试 · 样例窗口" extra={launch}>
           <Row
