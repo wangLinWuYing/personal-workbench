@@ -273,6 +273,21 @@ export function Lab({
               打开 素时账本
               <ArrowUpRight size={14} />
             </button>
+            <button
+              onClick={() =>
+                void openSuite(
+                  `activitylogger://log?project=${encodeURIComponent(
+                    data.workspace?.active
+                      ? (data.workspace.projects.find((p) => p.id === data.workspace?.active)?.name ?? '个人工作台')
+                      : '个人工作台',
+                  )}&minutes=25`,
+                  '素时账本（已记 25 分钟）',
+                )
+              }
+            >
+              向素时账本记 25 分钟
+              <ArrowUpRight size={14} />
+            </button>
           </div>
         </Card>
         <Card title="窗口复用测试 · 样例窗口" extra={launch}>
