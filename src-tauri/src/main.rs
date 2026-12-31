@@ -290,6 +290,7 @@ fn main() {
             center::float_mode,
             preview_input,
             suite::open_suite_url,
+            suite::read_suite_digest,
             clear_history,
             workspace::choose_location,
             workspace::save_project,

@@ -1,5 +1,98 @@
 use crate::{permit, Answer};
-use tauri::WebviewWindow;
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+use tauri::{Manager, WebviewWindow};
+
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SuiteDigest {
+    pub(crate) focus_minutes: u64,
+    pub(crate) focus_blocks: u64,
+    pub(crate) writing_words_delta: u64,
+    pub(crate) writing_workspace: String,
+    pub(crate) summary_line: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ActivitySnapshot {
+    #[serde(default)]
+    focus_seconds: u64,
+    #[serde(default)]
+    focus_block_count: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MarkWriteSnapshot {
+    #[serde(default)]
+    today_words_delta: u64,
+    #[serde(default)]
+    workspace_name: String,
+}
+
+fn format_digest(
+    activity: Option<ActivitySnapshot>,
+    markwrite: Option<MarkWriteSnapshot>,
+) -> SuiteDigest {
+    let focus_minutes = activity.as_ref().map(|a| a.focus_seconds / 60).unwrap_or(0);
+    let focus_blocks = activity.as_ref().map(|a| a.focus_block_count).unwrap_or(0);
+    let writing_words_delta = markwrite.as_ref().map(|m| m.today_words_delta).unwrap_or(0);
+    let writing_workspace = markwrite.map(|m| m.workspace_name).unwrap_or_default();
+
+    let mut parts = Vec::new();
+    if focus_minutes >= 10 {
+        let hrs = focus_minutes as f64 / 60.0;
+        let dur = if hrs >= 1.0 {
+            format!("{hrs:.1} 小时")
+        } else {
+            format!("{focus_minutes} 分钟")
+        };
+        if focus_blocks > 0 {
+            parts.push(format!(
+                "素时账本近 7 天深度专注 {dur}（{focus_blocks} 段心流）"
+            ));
+        } else {
+            parts.push(format!("素时账本近 7 天深度专注 {dur}"));
+        }
+    }
+    if writing_words_delta > 0 {
+        if writing_workspace.trim().is_empty() {
+            parts.push(format!("墨写今日净增 +{writing_words_delta} 字"));
+        } else {
+            parts.push(format!(
+                "墨写《{}》今日净增 +{writing_words_delta} 字",
+                writing_workspace.trim()
+            ));
+        }
+    }
+    SuiteDigest {
+        focus_minutes,
+        focus_blocks,
+        writing_words_delta,
+        writing_workspace,
+        summary_line: parts.join(" · "),
+    }
+}
+
+fn read_json_file<T: for<'de> Deserialize<'de>>(path: &Path) -> Option<T> {
+    let raw = std::fs::read_to_string(path).ok()?;
+    serde_json::from_str(&raw).ok()
+}
+
+#[tauri::command]
+pub(crate) fn read_suite_digest(window: WebviewWindow) -> Answer<SuiteDigest> {
+    permit(window.label(), "suite")?;
+    let Ok(base) = window.app_handle().path().data_dir() else {
+        return Ok(SuiteDigest::default());
+    };
+    let activity = read_json_file::<ActivitySnapshot>(
+        &base.join("ActivityLogger").join("widget-snapshot.json"),
+    );
+    let markwrite =
+        read_json_file::<MarkWriteSnapshot>(&base.join("墨写").join("widget-snapshot.json"));
+    Ok(format_digest(activity, markwrite))
+}
 
 // The UI sends encodeURIComponent values. Do not accept alternate hosts, actions,
 // duplicate arguments or extra parameters on the same application scheme.
@@ -119,5 +212,24 @@ mod tests {
             "markwrite://append?text={}&source=%E7%B4%A0%E5%BA%8F%E5%B7%A5%E4%BD%9C%E5%8F%B0",
             "x".repeat(6001)
         )));
+    }
+
+    #[test]
+    fn digest_formats_desensitized_suite_line() {
+        let digest = format_digest(
+            Some(ActivitySnapshot {
+                focus_seconds: 9000,
+                focus_block_count: 5,
+            }),
+            Some(MarkWriteSnapshot {
+                today_words_delta: 1680,
+                workspace_name: "潮汐邮局".into(),
+            }),
+        );
+        assert_eq!(digest.focus_minutes, 150);
+        assert!(digest.summary_line.contains("2.5 小时"));
+        assert!(digest.summary_line.contains("5 段心流"));
+        assert!(digest.summary_line.contains("潮汐邮局"));
+        assert!(digest.summary_line.contains("+1680 字"));
     }
 }

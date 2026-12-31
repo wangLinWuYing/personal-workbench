@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { Modal, Preview, Thumbnail } from '../desk/Assets'
@@ -79,6 +79,15 @@ export default function Folio({ date, projects, a, close }: Props) {
   const [tick, refresh] = useState(0)
   const [offset, move] = useState(0)
   const [search, find] = useState('')
+  const [suiteDigest, setSuiteDigest] = useState('')
+  const [includeSuiteDigest, setIncludeSuiteDigest] = useState(true)
+  useEffect(() => {
+    invoke<{ summaryLine?: string }>('read_suite_digest')
+      .then((res) => {
+        if (res?.summaryLine) setSuiteDigest(res.summaryLine)
+      })
+      .catch(() => {})
+  }, [])
   const { days, edges } = weekEnding(date)
   const period = { kind: '周报', from: edges[0], until: edges[84] }
   const range = localDate(days[0]) + ' — ' + localDate(days[6])
@@ -104,11 +113,16 @@ export default function Folio({ date, projects, a, close }: Props) {
   if (!p) return null
   const page = pages[p.id] ?? { items: [] }
   const book = projects.filter((x) => pages[x.id]?.items.length)
-  const body = [
-    '# 七日作品集　' + range,
-    ...book.map((x) => print(x, pages[x.id])),
-  ].join('\n\n')
-  const chatBody = printChatText(range, book, pages)
+  const suiteFootnote =
+    includeSuiteDigest && suiteDigest ? `\n\n> 素序本周节奏：${suiteDigest}` : ''
+  const body =
+    [
+      '# 七日作品集　' + range,
+      ...book.map((x) => print(x, pages[x.id])),
+    ].join('\n\n') + suiteFootnote
+  const chatBody =
+    printChatText(range, book, pages) +
+    (includeSuiteDigest && suiteDigest ? `\n\n素序本周节奏：${suiteDigest}` : '')
   const tooLong = body.length > 6000
   async function copyChatText() {
     if (navigator.clipboard?.writeText) {
@@ -252,6 +266,24 @@ export default function Folio({ date, projects, a, close }: Props) {
           <>
             {tooLong && <p>正文超过墨写直送上限，请导出 Markdown 保留全文。</p>}
             <p>只导出下方文字。素材仅列名称，勾选内容仅在本次翻阅保留。</p>
+            {suiteDigest && (
+              <label
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                  fontSize: 12.5,
+                  marginBottom: 10,
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={includeSuiteDigest}
+                  onChange={(e) => setIncludeSuiteDigest(e.target.checked)}
+                />
+                <span>附带本机素序节奏摘要：{suiteDigest}</span>
+              </label>
+            )}
             {book.map((x) => (
               <article key={x.id}>
                 <h2>{x.name}</h2>
