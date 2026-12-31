@@ -289,9 +289,25 @@ export default function Folio({ date, projects, a, close }: Props) {
               {p.name} · {providers[proof.service]} {proof.model}
             </h2>
             <p>
-              仅使用以下记录。确认后将生成并保存本项目的独立报告，素材不发送。
+              仅发送以下脱敏摘要条目，本地原文件与未勾选素材不会离开你的电脑。确认后生成并保存本项目报告。
             </p>
-            <pre>{JSON.stringify(proof.facts, null, 2)}</pre>
+            <ul style={{ margin: '10px 0', paddingLeft: 18, lineHeight: 1.7 }}>
+              {(Array.isArray(proof.facts) ? proof.facts : [proof.facts]).map(
+                (item, i) => (
+                  <li key={i}>
+                    {typeof item === 'string'
+                      ? item
+                      : Object.values(item as Record<string, unknown>)
+                          .filter(Boolean)
+                          .join(' · ')}
+                  </li>
+                ),
+              )}
+            </ul>
+            <details>
+              <summary>查看原始核对明细（可选）</summary>
+              <pre>{JSON.stringify(proof.facts, null, 2)}</pre>
+            </details>
           </>
         ) : (
           <>
