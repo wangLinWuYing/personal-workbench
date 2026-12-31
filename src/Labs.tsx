@@ -1,6 +1,6 @@
 import { Suite } from './Suite'
 import { Backups } from './Backups'
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import {
   Activity,
@@ -239,6 +239,49 @@ export function Lab({
     </>
   )
 
+  const [themeMode, setThemeMode] = useState<'system' | 'light' | 'dark'>(() => {
+    try {
+      const saved = localStorage.getItem('su.theme')
+      if (saved === 'light' || saved === 'dark') return saved
+    } catch {}
+    return 'system'
+  })
+
+  useEffect(() => {
+    const sync = (e: Event) => {
+      const next = (e as CustomEvent<string>).detail
+      if (next === 'system' || next === 'light' || next === 'dark') {
+        setThemeMode(next)
+      }
+    }
+    window.addEventListener('su-theme-changed', sync)
+    return () => window.removeEventListener('su-theme-changed', sync)
+  }, [])
+
+  const pickTheme = async (next: 'system' | 'light' | 'dark') => {
+    setThemeMode(next)
+    if (next === 'light' || next === 'dark') {
+      document.documentElement.dataset.theme = next
+    } else {
+      delete document.documentElement.dataset.theme
+    }
+    try {
+      localStorage.setItem('su.theme', next)
+    } catch {}
+    try {
+      await invoke('set_suite_appearance', { mode: next })
+      tell(
+        next === 'light'
+          ? '已切至「素瓷浅色」并同步至素序兄弟应用'
+          : next === 'dark'
+            ? '已切至「墨砚深色」并同步至素序兄弟应用'
+            : '已恢复「跟随系统」并同步至素序兄弟应用',
+      )
+    } catch (e) {
+      tell(String(e))
+    }
+  }
+
   const [devMode, setDevMode] = useState<boolean>(() => {
     try {
       return localStorage.getItem('su.devMode') === '1'
@@ -269,6 +312,32 @@ export function Lab({
               ?.name ?? '个人工作台'
           }
         />
+        <Card title="外观与生态一致换肤">
+          <Row
+            icon={Eye}
+            title="素瓷浅色 / 墨砚深色 / 跟随系统"
+            desc="切换后本机自动广播至 ClipStack、CalendarTodo、墨写与素时账本，五款保持统一明暗节奏。"
+            extra={
+              <div className="segmented">
+                {(
+                  [
+                    ['system', '跟随系统'],
+                    ['light', '素瓷浅色'],
+                    ['dark', '墨砚深色'],
+                  ] as const
+                ).map(([m, label]) => (
+                  <button
+                    key={m}
+                    className={themeMode === m ? 'active' : ''}
+                    onClick={() => void pickTheme(m)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            }
+          />
+        </Card>
         <Card title="界面精简与开发者选项">
           <Row
             icon={Activity}

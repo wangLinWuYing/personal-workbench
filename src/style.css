@@ -14,39 +14,78 @@
   --accent: #2b5b78;
   -webkit-font-smoothing: antialiased;
 }
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  color: #f3f1ec;
+  --muted: #9da1aa;
+  --line: #2d3037;
+  --accent: #4c8fb5;
+}
+:root[data-theme='dark'] .shell {
+  background: #121315;
+}
+:root[data-theme='dark'] aside {
+  background: #1a1c1f;
+  border-right-color: #2b2e35;
+}
+:root[data-theme='dark'] button {
+  background: #212429;
+  border-color: #343841;
+  color: #f3f1ec;
+}
+:root[data-theme='dark'] button:hover {
+  background: #2a2e35;
+}
+:root[data-theme='dark'] input,
+:root[data-theme='dark'] textarea,
+:root[data-theme='dark'] select {
+  background: #181a1e;
+  border-color: #343841;
+  color: #f3f1ec;
+}
+:root[data-theme='dark'] .card,
+:root[data-theme='dark'] .sheet,
+:root[data-theme='dark'] .modal,
+:root[data-theme='dark'] .panel {
+  background: #1c1f24;
+  border-color: #2e323a;
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+}
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme='light']) {
     color: #f3f1ec;
     --muted: #9da1aa;
     --line: #2d3037;
     --accent: #4c8fb5;
   }
-  .shell {
+  :root:not([data-theme='light']) .shell {
     background: #121315;
   }
-  aside {
+  :root:not([data-theme='light']) aside {
     background: #1a1c1f;
     border-right-color: #2b2e35;
   }
-  button {
+  :root:not([data-theme='light']) button {
     background: #212429;
     border-color: #343841;
     color: #f3f1ec;
   }
-  button:hover {
+  :root:not([data-theme='light']) button:hover {
     background: #2a2e35;
   }
-  input,
-  textarea,
-  select {
+  :root:not([data-theme='light']) input,
+  :root:not([data-theme='light']) textarea,
+  :root:not([data-theme='light']) select {
     background: #181a1e;
     border-color: #343841;
     color: #f3f1ec;
   }
-  .card,
-  .sheet,
-  .modal,
-  .panel {
+  :root:not([data-theme='light']) .card,
+  :root:not([data-theme='light']) .sheet,
+  :root:not([data-theme='light']) .modal,
+  :root:not([data-theme='light']) .panel {
     background: #1c1f24;
     border-color: #2e323a;
   }

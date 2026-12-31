@@ -1,7 +1,209 @@
-use crate::{permit, Answer};
+use crate::{notify, permit, present, workspace::Workspace, Answer};
 use serde::{Deserialize, Serialize};
-use std::path::Path;
-use tauri::{AppHandle, Manager, WebviewWindow};
+use std::{
+    path::Path,
+    sync::{Mutex, OnceLock},
+};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum InboundRoute {
+    Home,
+    Folio,
+    Project {
+        id: Option<String>,
+        name: Option<String>,
+    },
+    Ticket {
+        id: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub(crate) enum ResolvedRoute {
+    Home,
+    Folio,
+    Project { id: String },
+    Ticket { id: String },
+}
+
+#[derive(Default)]
+pub(crate) struct PendingSuiteRoute(Mutex<(bool, Option<ResolvedRoute>)>);
+
+pub(crate) fn parse_inbound_url(raw: &str) -> Option<InboundRoute> {
+    if raw.len() > 4096 || !raw.bytes().all(|b| b.is_ascii_graphic()) || raw.contains('#') {
+        return None;
+    }
+    let parsed = url::Url::parse(raw).ok()?;
+    if parsed.scheme() != "suworkbench" || !matches!(parsed.path(), "" | "/") {
+        return None;
+    }
+    let action = parsed.host_str()?.to_ascii_lowercase();
+    let pairs: Vec<(String, String)> = parsed
+        .query_pairs()
+        .map(|(k, v)| (k.into_owned(), v.trim().to_owned()))
+        .collect();
+    if pairs.iter().any(|(_, v)| v.is_empty() || v.contains('\0')) {
+        return None;
+    }
+    let args: Vec<(&str, &str)> = pairs
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    match (action.as_str(), args.as_slice()) {
+        ("home", []) => Some(InboundRoute::Home),
+        ("folio", []) => Some(InboundRoute::Folio),
+        ("project", [("id", id)]) => Some(InboundRoute::Project {
+            id: Some((*id).to_owned()),
+            name: None,
+        }),
+        ("project", [("name", name)]) => Some(InboundRoute::Project {
+            id: None,
+            name: Some((*name).to_owned()),
+        }),
+        ("project", [("id", id), ("name", name)]) | ("project", [("name", name), ("id", id)]) => {
+            Some(InboundRoute::Project {
+                id: Some((*id).to_owned()),
+                name: Some((*name).to_owned()),
+            })
+        }
+        ("ticket", []) => Some(InboundRoute::Ticket { id: None }),
+        ("ticket", [("id", id)]) => Some(InboundRoute::Ticket {
+            id: Some((*id).to_owned()),
+        }),
+        _ => None,
+    }
+}
+
+pub(crate) fn handle_inbound_urls(app: &AppHandle, urls: &[url::Url]) {
+    for url in urls {
+        let Some(route) = parse_inbound_url(url.as_str()) else {
+            continue;
+        };
+        let resolved = match route {
+            InboundRoute::Home => Some(ResolvedRoute::Home),
+            InboundRoute::Folio => Some(ResolvedRoute::Folio),
+            InboundRoute::Project { id, name } => {
+                let ws = app.state::<Workspace>();
+                let target = ws.select_matching_project(id.as_deref(), name.as_deref());
+                if let Some((pid, pname, rpath, count)) = target {
+                    crate::workspace::memory::check(app, Some(&pid));
+                    notify(app);
+                    notify_project_activated(app, &pid, &pname, &rpath, count);
+                    Some(ResolvedRoute::Project { id: pid })
+                } else {
+                    Some(ResolvedRoute::Home)
+                }
+            }
+            InboundRoute::Ticket { id } => {
+                let ws = app.state::<Workspace>();
+                if let Some((pid, pname, rpath, count)) =
+                    ws.select_matching_project(id.as_deref(), None)
+                {
+                    crate::workspace::memory::check(app, Some(&pid));
+                    notify(app);
+                    notify_project_activated(app, &pid, &pname, &rpath, count);
+                    Some(ResolvedRoute::Ticket { id: pid })
+                } else if let Some(active_id) = ws.active_project_id() {
+                    Some(ResolvedRoute::Ticket { id: active_id })
+                } else {
+                    Some(ResolvedRoute::Home)
+                }
+            }
+        };
+        let Some(resolved) = resolved else {
+            continue;
+        };
+        let _ = present(app, "main");
+        let ready = {
+            let state = app.state::<PendingSuiteRoute>();
+            let Ok(mut guard) = state.0.lock() else {
+                continue;
+            };
+            if guard.0 {
+                true
+            } else {
+                guard.1 = Some(resolved.clone());
+                false
+            }
+        };
+        if ready {
+            let _ = app.emit_to("main", "suite-route", &resolved);
+        }
+    }
+}
+
+#[tauri::command]
+pub(crate) fn consume_suite_route(
+    window: WebviewWindow,
+    app: AppHandle,
+) -> Answer<Option<ResolvedRoute>> {
+    permit(window.label(), "suite")?;
+    let state = app.state::<PendingSuiteRoute>();
+    let mut guard = state.0.lock().map_err(crate::error)?;
+    guard.0 = true;
+    Ok(guard.1.take())
+}
+
+#[tauri::command]
+pub(crate) fn set_suite_appearance(
+    window: WebviewWindow,
+    app: AppHandle,
+    mode: String,
+) -> Answer<()> {
+    permit(window.label(), "suite")?;
+    let normalized = match mode.trim() {
+        "system" => "system",
+        "light" => "light",
+        "dark" => "dark",
+        _ => return Err("不支持的外观模式".into()),
+    };
+    let _ = app.emit("suite-appearance-changed", normalized);
+    #[cfg(all(target_os = "macos", not(test)))]
+    {
+        use std::ffi::{c_char, CString};
+        extern "C" {
+            fn wb_post_appearance_changed(mode: *const c_char);
+        }
+        if let Ok(c_mode) = CString::new(normalized) {
+            unsafe {
+                wb_post_appearance_changed(c_mode.as_ptr());
+            }
+        }
+    }
+    Ok(())
+}
+
+static APPEARANCE_APP: OnceLock<AppHandle> = OnceLock::new();
+
+#[cfg(all(target_os = "macos", not(test)))]
+extern "C" fn on_suite_appearance_changed(raw: *const std::ffi::c_char) {
+    if raw.is_null() {
+        return;
+    }
+    let Ok(mode) = unsafe { std::ffi::CStr::from_ptr(raw) }.to_str() else {
+        return;
+    };
+    if matches!(mode, "system" | "light" | "dark") {
+        if let Some(app) = APPEARANCE_APP.get() {
+            let _ = app.emit("suite-appearance-changed", mode);
+        }
+    }
+}
+
+pub(crate) fn start_appearance_observer(app: AppHandle) {
+    let _ = APPEARANCE_APP.set(app);
+    #[cfg(all(target_os = "macos", not(test)))]
+    {
+        extern "C" {
+            fn wb_observe_suite_appearance(callback: extern "C" fn(*const std::ffi::c_char));
+        }
+        unsafe {
+            wb_observe_suite_appearance(on_suite_appearance_changed);
+        }
+    }
+}
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -338,5 +540,40 @@ mod tests {
             assert_eq!(mode, 0o600);
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn inbound_suworkbench_routes_validate_strictly() {
+        assert_eq!(
+            parse_inbound_url("suworkbench://home"),
+            Some(InboundRoute::Home)
+        );
+        assert_eq!(
+            parse_inbound_url("suworkbench://folio"),
+            Some(InboundRoute::Folio)
+        );
+        assert_eq!(
+            parse_inbound_url("suworkbench://project?name=%E7%B4%A0%E5%BA%8F"),
+            Some(InboundRoute::Project {
+                id: None,
+                name: Some("素序".into()),
+            })
+        );
+        assert_eq!(
+            parse_inbound_url("suworkbench://ticket?id=abc-123"),
+            Some(InboundRoute::Ticket {
+                id: Some("abc-123".into()),
+            })
+        );
+        assert_eq!(
+            parse_inbound_url("suworkbench://ticket"),
+            Some(InboundRoute::Ticket { id: None })
+        );
+        // Reject unknown hosts, fragments, paths, or extra args
+        assert!(parse_inbound_url("suworkbench://resume?id=abc").is_none());
+        assert!(parse_inbound_url("suworkbench://home?x=1").is_none());
+        assert!(parse_inbound_url("suworkbench://home#frag").is_none());
+        assert!(parse_inbound_url("suworkbench://project/extra?name=a").is_none());
+        assert!(parse_inbound_url("https://example.com").is_none());
     }
 }

@@ -344,6 +344,7 @@ function Application({
 type Props = {
   ticket?: string
   handled: () => void
+  folioTick?: number
   p?: Project
   projects: Project[]
   a: Actions
@@ -360,6 +361,7 @@ export function Dashboard({
   tick,
   ticket,
   handled,
+  folioTick,
 }: Props) {
   const project = scoped && p ? p.id : null
   const [layout, setLayout] = useState(() => layouts.get(project))
@@ -577,6 +579,7 @@ export function Dashboard({
         projects={projects}
         ticket={ticket}
         handled={handled}
+        folioTick={folioTick}
         p={p}
         a={a}
         choose={choose}

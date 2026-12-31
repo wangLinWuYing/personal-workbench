@@ -291,6 +291,8 @@ fn main() {
             preview_input,
             suite::open_suite_url,
             suite::read_suite_digest,
+            suite::consume_suite_route,
+            suite::set_suite_appearance,
             clear_history,
             workspace::choose_location,
             workspace::save_project,
@@ -337,9 +339,11 @@ fn main() {
             };
             let ws = Workspace::new(dir.as_deref())?;
             app.manage(PanelLifetime::default());
+            app.manage(suite::PendingSuiteRoute::default());
             app.manage(Center::default());
             app.manage(workspace::reports::Jobs::default());
             app.manage(ws);
+            suite::start_appearance_observer(app.handle().clone());
             Center::start(app.handle().clone());
             workspace::memory::start(app.handle().clone(), dir.as_deref());
             let db = match dir {
@@ -437,8 +441,14 @@ fn main() {
         .expect("工作台初始化失败");
     app.run(|_app, _event| {
         #[cfg(target_os = "macos")]
-        if matches!(_event, tauri::RunEvent::Reopen { .. }) {
-            let _ = present(_app, "main");
+        match &_event {
+            tauri::RunEvent::Reopen { .. } => {
+                let _ = present(_app, "main");
+            }
+            tauri::RunEvent::Opened { urls } => {
+                suite::handle_inbound_urls(_app, urls);
+            }
+            _ => {}
         }
     });
 }

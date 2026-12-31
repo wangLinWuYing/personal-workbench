@@ -86,6 +86,26 @@ impl Workspace {
             _ => Ok(None),
         }
     }
+    pub fn active_project_id(&self) -> Option<String> {
+        self.store().ok()?.overview(false).ok()?.active
+    }
+    pub fn select_matching_project(
+        &self,
+        id: Option<&str>,
+        name: Option<&str>,
+    ) -> Option<(String, String, String, usize)> {
+        let mut store = self.store().ok()?;
+        let found = store.projects.iter().find(|p| {
+            id.is_some_and(|target| p.id == target)
+                || name.is_some_and(|target| p.config.name.trim() == target.trim())
+        })?;
+        let pid = found.id.clone();
+        let pname = found.config.name.clone();
+        let rpath = found.config.root.clone();
+        let count = store.projects.len();
+        store.select(&pid).ok()?;
+        Some((pid, pname, rpath, count))
+    }
 }
 
 pub fn can_inspect() -> bool {

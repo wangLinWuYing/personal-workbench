@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   ArrowUpRight,
   ChevronDown,
@@ -27,6 +27,7 @@ export function Journey({
   showWeek,
   ticket,
   handled,
+  folioTick,
 }: {
   projects: Project[]
   p?: Project
@@ -36,8 +37,12 @@ export function Journey({
   showWeek: boolean
   ticket?: string
   handled: () => void
+  folioTick?: number
 }) {
   const [book, open] = useState<Date>()
+  useEffect(() => {
+    if (folioTick && folioTick > 0) open(new Date())
+  }, [folioTick])
   const now = useLocalClock()
   const [mode, set] = useState<Scene>(sessionScene)
   const scene = mode === 'auto' ? phase(now.getHours()) : mode

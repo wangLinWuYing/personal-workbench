@@ -37,6 +37,41 @@ void wb_post_project_activated(const char *project_id, const char *project_name,
     }
 }
 
+void wb_post_appearance_changed(const char *mode) {
+    @autoreleasepool {
+        if (!mode) return;
+        NSString *m = [NSString stringWithUTF8String:mode];
+        if (!([m isEqualToString:@"system"] || [m isEqualToString:@"light"] || [m isEqualToString:@"dark"])) {
+            return;
+        }
+        [NSDistributedNotificationCenter.defaultCenter
+            postNotificationName:@"com.wanglinwuying.suite.appearance.changed"
+                          object:nil
+                        userInfo:@{ @"mode" : m, @"source" : @"PersonalWorkbench" }
+              deliverImmediately:YES];
+    }
+}
+
+void wb_observe_suite_appearance(void (*callback)(const char *mode)) {
+    static id appearanceObserver = nil;
+    if (!callback || appearanceObserver) return;
+    appearanceObserver = [NSDistributedNotificationCenter.defaultCenter
+        addObserverForName:@"com.wanglinwuying.suite.appearance.changed"
+                    object:nil
+                     queue:NSOperationQueue.mainQueue
+                usingBlock:^(NSNotification *note) {
+                    NSString *source = note.userInfo[@"source"];
+                    if ([source isKindOfClass:NSString.class] && [source isEqualToString:@"PersonalWorkbench"]) {
+                        return;
+                    }
+                    NSString *mode = note.userInfo[@"mode"];
+                    if ([mode isKindOfClass:NSString.class] &&
+                        ([mode isEqualToString:@"system"] || [mode isEqualToString:@"light"] || [mode isEqualToString:@"dark"])) {
+                        callback(mode.UTF8String);
+                    }
+                }];
+}
+
 char *wb_choose(int kind) {
     @autoreleasepool {
         NSOpenPanel *panel = [NSOpenPanel openPanel];

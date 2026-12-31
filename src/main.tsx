@@ -71,6 +71,27 @@ const utilityPages = [
   ['reports', '汇总与交接', Sparkles],
 ] as const
 
+type SuiteRoute =
+  | { kind: 'home' }
+  | { kind: 'folio' }
+  | { kind: 'project'; id: string }
+  | { kind: 'ticket'; id: string }
+
+function applyThemeDom(mode: string) {
+  if (mode === 'light' || mode === 'dark') {
+    document.documentElement.dataset.theme = mode
+  } else {
+    delete document.documentElement.dataset.theme
+  }
+  try {
+    localStorage.setItem('su.theme', mode === 'light' || mode === 'dark' ? mode : 'system')
+  } catch {}
+}
+
+try {
+  applyThemeDom(localStorage.getItem('su.theme') ?? 'system')
+} catch {}
+
 function App() {
   const [data, setData] = useState<Snapshot>()
   const [page, setPage] = useState<Page>('home')
@@ -82,6 +103,7 @@ function App() {
     }
   })
   const [ticket, requestTicket] = useState<string>()
+  const [folioTick, setFolioTick] = useState(0)
   const [memoryDate, setMemoryDate] = useState<string>()
   const [pendingOnly, setPendingOnly] = useState(false)
   const [scope, setScope] = useState<string | null>(null)
@@ -166,11 +188,50 @@ function App() {
       dirty = document.hidden
       if (!dirty) void refresh()
     }
-    const listeners = [listen('workbench-updated', change)]
+    const applySuiteRoute = async (route: SuiteRoute) => {
+      if (route.kind === 'home') {
+        navigate('home')
+        void refresh()
+        return
+      }
+      if (route.kind === 'folio') {
+        if (document.querySelector('dialog[open]')) {
+          tell('请先关闭当前对话框')
+          return
+        }
+        navigate('home')
+        await refresh()
+        setFolioTick((n) => n + 1)
+        return
+      }
+      if (route.kind === 'project') {
+        void prepareLayout(route.id).catch(() => {})
+        navigate('board')
+        void refresh()
+        return
+      }
+      if (route.kind === 'ticket') {
+        if (document.querySelector('dialog[open]')) {
+          tell('请先关闭当前对话框')
+          return
+        }
+        await refresh()
+        requestTicket(route.id)
+        navigate('board')
+      }
+    }
+    const listeners = [
+      listen('workbench-updated', change),
+      listen<string>('suite-appearance-changed', (e) => {
+        applyThemeDom(e.payload)
+        window.dispatchEvent(new CustomEvent('su-theme-changed', { detail: e.payload }))
+      }),
+    ]
     if (label === 'quick' || label === 'project')
       listeners.push(listen('selection-changed', change))
     if (label === 'main')
       listeners.push(
+        listen<SuiteRoute>('suite-route', (e) => void applySuiteRoute(e.payload)),
         listen<boolean>('workbench-drag', (e) => setDrag(e.payload)),
         listen<Files>('workbench-files', (e) => latestDrop.current(e.payload)),
         listen<string>('show-media', (e) => {
@@ -247,7 +308,17 @@ function App() {
     void refresh().then(() => {
       started = true
     })
-    void Promise.all(listeners).catch((e) => tell(String(e)))
+    void Promise.all(listeners)
+      .then(() => {
+        if (label === 'main') {
+          void invoke<SuiteRoute | null>('consume_suite_route')
+            .then((route) => {
+              if (route) void applySuiteRoute(route)
+            })
+            .catch(() => {})
+        }
+      })
+      .catch((e) => tell(String(e)))
     return () => {
       for (const listener of listeners) void listener.then((stop) => stop())
       window.removeEventListener('keydown', keys)
@@ -632,6 +703,7 @@ function App() {
             <Dashboard
               ticket={ticket}
               handled={() => requestTicket(undefined)}
+              folioTick={folioTick}
               p={p}
               projects={space.projects}
               a={actions}
