@@ -1,6 +1,27 @@
-# 个人工作台 · Personal Workbench
+# 素序工作台 · Personal Workbench
 
 [![CI](https://github.com/wangLinWuYing/personal-workbench/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/wangLinWuYing/personal-workbench/actions/workflows/ci.yml)
+![macOS & Windows](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows-2B5B78)
+![MIT License](https://img.shields.io/badge/License-MIT-blue)
+[![Latest Release](https://img.shields.io/github/v/release/wangLinWuYing/personal-workbench?label=Release)](https://github.com/wangLinWuYing/personal-workbench/releases/latest)
+
+**「[素序 · SuSuite（1 + 4）](https://wanglinwuying.github.io/SuSuite/)」开源免费本地效率生态的项目与桌面中枢。**
+
+把散落在电脑各处的文件夹、资料、应用与网页收拢成项目，点一次「继续工作」即可恢复整套工作现场；内置 25 分钟专注仪式、跨天「下一站」车票、七日作品集（离线素瓷 HTML 汇报单 & 群聊直贴纯文本周报）与自动跟随系统浅色/墨砚深色外观。
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/wangLinWuYing/SuSuite/main/assets/screenshots/workbench.png" alt="素序工作台山湖列车首页与七日足迹" width="860" />
+</p>
+
+## 快速安装
+
+- **Homebrew（macOS 推荐）**：`brew install --cask wangLinWuYing/tap/personal-workbench`
+- **直接下载（macOS `.dmg` & Windows 11 `.exe`）**：前往 [GitHub Releases](https://github.com/wangLinWuYing/personal-workbench/releases/latest)
+- **隐私与开源协议**：[MIT License](LICENSE) · [隐私边界说明](PRIVACY.md) · [素序总览与联动协议](https://github.com/wangLinWuYing/SuSuite)
+
+---
+
+## 日常核心体验（v0.16.0）
 
 把一个本地文件夹和散落在其他位置的工程、资料、应用、网页存成项目。点一次「继续工作」就能按预设顺序打开它们。每个项目可以有自己的首页，同一份素材也可以同时关联多个项目。
 
@@ -12,7 +33,7 @@
 
 macOS 上点「继续工作」旁的「桌面布局」，可为已打开的项目窗口记住位置。切换项目后先看示意图，按需启动项目，再恢复单个或全部位置。撤销限当前会话及仍能确认的原窗口。布局功能不会请求新的系统权限。详见[日用打磨与验证记录](docs/Daily7.md)。
 
-当前为 **v0.15.0 日用版**。使用 Tauri 2、React、TypeScript、Rust 和 SQLite。macOS 已接入原生启动、按需窗口预览和后台服务监控，Windows 适配仍在规划中。
+当前为 **v0.16.0 旗舰版**。使用 Tauri 2、React、TypeScript、Rust 和 SQLite。macOS 与 Windows 11 双端已接入 CI 测试与自动化发版（macOS `.dmg` + Windows NSIS `.exe`），支持素瓷浅色 / 墨砚深色外观自动跟随，七日作品集支持导出离线素瓷 HTML 汇报单、一键复制微信/飞书群聊纯文本周报及直送「墨写 MarkWrite」继续润色。
 
 首页的山湖列车会随本地时间切换风景。点「下一站」给当前项目留一项待办，点「七日足迹」中的日期回看当天记录，点记录旁的箭头回到项目。普通笔记与车票草稿分别存于本机，不进入备份或报告。详见[第六轮使用与验证记录](docs/Daily6.md)。
 
