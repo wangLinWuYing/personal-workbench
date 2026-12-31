@@ -306,6 +306,21 @@ export function Lab({
               向素时账本记 25 分钟
               <ArrowUpRight size={14} />
             </button>
+            <button
+              className="primary"
+              onClick={async () => {
+                try {
+                  await invoke('open_suite_url', { url: 'calendartodo://today' })
+                  await invoke('open_suite_url', { url: 'clipstack://pause?minutes=25' })
+                  tell('已开启 25 分钟专注仪式：日程已就位，ClipStack 静默免打扰 25 分钟')
+                } catch (e) {
+                  tell(String(e))
+                }
+              }}
+            >
+              开启 25 分钟专注仪式
+              <ArrowUpRight size={14} />
+            </button>
           </div>
           <p className="hint" style={{ paddingTop: 2 }}>
             一键场景联动套餐（自动同步所有运行中的素序应用开关）：

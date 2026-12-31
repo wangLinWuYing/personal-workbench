@@ -361,6 +361,42 @@ export default function Folio({ date, projects, a, close }: Props) {
               送到墨写润色
             </button>
             <button
+              disabled={busy || !book.length}
+              title="导出可直接发给团队或客户、双击浏览器即看的素瓷单页离线 HTML 汇报单"
+              onClick={() => {
+                const esc = (s: string) =>
+                  s
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;')
+                const sections = book
+                  .map((proj) => {
+                    const pg = pages[proj.id]
+                    const itemsHtml = pg.items
+                      .map(
+                        (it) =>
+                          `<li><span class="tag">${esc(it.label)}</span><span>${esc(it.body)}</span></li>`,
+                      )
+                      .join('')
+                    const intro = pg.copy ? `<p class="intro">${esc(pg.copy)}</p>` : ''
+                    return `<section class="card"><h2>${esc(proj.name)}</h2>${intro}<ul>${itemsHtml}</ul></section>`
+                  })
+                  .join('')
+                const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>七日作品集 · ${esc(range)}</title><style>body{margin:0;background:#F7F5F0;color:#1B1C1E;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;line-height:1.7;padding:40px 20px}.wrap{max-width:760px;margin:0 auto}header{border-bottom:1px solid rgba(27,28,30,.1);padding-bottom:18px;margin-bottom:24px}.bar{width:44px;height:4px;background:#2B5B78;border-radius:2px;margin-bottom:12px}h1{margin:0;font-size:28px;font-weight:600;letter-spacing:-.02em}.meta{color:#5C5E64;font-size:14px;margin-top:6px}.card{background:#FFF;border:1px solid rgba(27,28,30,.08);border-radius:14px;padding:22px 24px;margin-bottom:16px}h2{margin:0 0 10px;font-size:18px;color:#2B5B78}.intro{margin:0 0 12px;color:#45474D;font-size:14.5px}ul{list-style:none;margin:0;padding:0}li{display:flex;gap:10px;padding:8px 0;border-top:1px solid rgba(27,28,30,.06);font-size:14.5px}li:first-child{border-top:none}.tag{flex:none;font-size:12px;font-weight:600;color:#2B5B78;background:rgba(43,91,120,.1);padding:2px 8px;border-radius:99px;height:fit-content}footer{margin-top:28px;color:#7E8087;font-size:12.5px;text-align:center}</style></head><body><div class="wrap"><header><div class="bar"></div><h1>七日作品集</h1><div class="meta">${esc(range)} · 共 ${book.length} 个项目</div></header>${sections}<footer>由 素序工作台（Personal Workbench）本机离线生成</footer></div></body></html>`
+                const blob = new Blob([html], { type: 'text/html;charset=utf-8' })
+                const url = URL.createObjectURL(blob)
+                const link = document.createElement('a')
+                link.href = url
+                link.download = `七日作品集-${range.replace(/\s+/g, '')}.html`
+                link.click()
+                URL.revokeObjectURL(url)
+                say('已下载素瓷离线 HTML 汇报单')
+              }}
+            >
+              导出 HTML 汇报单
+            </button>
+            <button
               className="primary"
               disabled={busy || !book.length}
               onClick={() =>
