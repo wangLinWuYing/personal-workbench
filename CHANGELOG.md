@@ -2,9 +2,11 @@
 
 All notable changes to Personal Workbench are documented in this file.
 
-## [0.16.1] - 2027-01-01 (Upcoming / main)
+## [0.16.1] - 2027-01-01
 ### Added
-- **Full-suite Project Context Broadcast (`com.wanglinwuying.suite.project.activated`)**: Selecting or resuming a project now notifies ActivityLogger, ClipStack, and CalendarTodo via local `NSDistributedNotificationCenter` (strictly desensitized: project name & ID only, zero notes or private drafts).
+- **Inbound `suworkbench://` Deep-Link Scheme**: Registered in `Info.plist` with strict allow-list validation and cold-launch buffering (`suworkbench://home`, `project?id=&name=`, `ticket?id=`, `folio`) — zero new Rust crates.
+- **3-State Unified Theme Switcher (`跟随系统 / 素瓷浅色 / 墨砚深色`)**: Manual light/dark override in Settings that bidirectionally syncs `com.wanglinwuying.suite.appearance.changed` across all 5 SuSuite apps.
+- **Full-suite Project Context Broadcast (`com.wanglinwuying.suite.project.activated`)**: Selecting or resuming a project now notifies ActivityLogger, ClipStack, CalendarTodo, and MarkWrite via local `NSDistributedNotificationCenter` (strictly desensitized: project name & ID only, zero notes or private drafts).
 - **Read-only `widget-snapshot.json` (`0o600`)**: Persists sanitized active project name and project count locally for sibling suite status detection.
 - **Read-only Suite Digest in Seven-Day Folio (`read_suite_digest`)**: Optionally appends 7-day ActivityLogger focus duration and MarkWrite word delta to both Markdown and plain-chat weekly reports.
 - **Inkstone Dark Mode (`墨砚深色`)**: Automatic `@media (prefers-color-scheme: dark)` porcelain-to-inkstone palette synchronized with SuSuite DESIGN.md.
