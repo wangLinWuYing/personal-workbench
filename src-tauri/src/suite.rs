@@ -1,7 +1,94 @@
 use crate::{permit, Answer};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
-use tauri::{Manager, WebviewWindow};
+use tauri::{AppHandle, Manager, WebviewWindow};
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WorkbenchWidgetSnapshot<'a> {
+    version: u32,
+    updated_at: u64,
+    active_project_name: &'a str,
+    project_count: usize,
+}
+
+fn write_widget_snapshot(dir: &Path, project_name: &str, project_count: usize) {
+    let trimmed = project_name.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    if std::fs::create_dir_all(dir).is_err() {
+        return;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+    }
+    let updated_at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let payload = WorkbenchWidgetSnapshot {
+        version: 1,
+        updated_at,
+        active_project_name: trimmed,
+        project_count,
+    };
+    let Ok(bytes) = serde_json::to_vec_pretty(&payload) else {
+        return;
+    };
+    let path = dir.join("widget-snapshot.json");
+    let tmp = dir.join("widget-snapshot.json.tmp");
+    if std::fs::write(&tmp, &bytes).is_ok() {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+        }
+        let _ = std::fs::rename(&tmp, &path);
+    }
+}
+
+pub(crate) fn notify_project_activated(
+    app: &AppHandle,
+    project_id: &str,
+    project_name: &str,
+    root_path: &str,
+    project_count: usize,
+) {
+    let clean_name = project_name.trim();
+    if clean_name.is_empty() {
+        return;
+    }
+    if let Ok(dir) = app.path().app_data_dir() {
+        write_widget_snapshot(&dir, clean_name, project_count);
+    }
+    #[cfg(all(target_os = "macos", not(test)))]
+    {
+        use std::ffi::{c_char, CString};
+        extern "C" {
+            fn wb_post_project_activated(
+                project_id: *const c_char,
+                project_name: *const c_char,
+                root_path: *const c_char,
+            );
+        }
+        if let (Ok(pid), Ok(pname), Ok(rpath)) = (
+            CString::new(project_id),
+            CString::new(clean_name),
+            CString::new(root_path),
+        ) {
+            unsafe {
+                wb_post_project_activated(pid.as_ptr(), pname.as_ptr(), rpath.as_ptr());
+            }
+        }
+    }
+    #[cfg(not(all(target_os = "macos", not(test))))]
+    {
+        let _ = (project_id, root_path);
+    }
+}
 
 #[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -231,5 +318,25 @@ mod tests {
         assert!(digest.summary_line.contains("5 段心流"));
         assert!(digest.summary_line.contains("潮汐邮局"));
         assert!(digest.summary_line.contains("+1680 字"));
+    }
+
+    #[test]
+    fn widget_snapshot_writes_desensitized_json() {
+        let dir = std::env::temp_dir().join(format!("wb-suite-snap-{}", uuid::Uuid::new_v4()));
+        write_widget_snapshot(&dir, "  素序生态  ", 4);
+        let path = dir.join("widget-snapshot.json");
+        let raw = std::fs::read_to_string(&path).expect("snapshot written");
+        let value: serde_json::Value = serde_json::from_str(&raw).expect("valid json");
+        assert_eq!(value["version"], 1);
+        assert_eq!(value["activeProjectName"], "素序生态");
+        assert_eq!(value["projectCount"], 4);
+        assert!(value.get("rootPath").is_none());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

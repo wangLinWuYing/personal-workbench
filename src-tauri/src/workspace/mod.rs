@@ -198,17 +198,29 @@ pub fn select_project(
     if !matches!(window.label(), "main" | "project" | "quick") {
         return Err("此窗口无法切换项目".into());
     }
-    let previous = {
+    let (previous, activated) = {
         let state = app.state::<Workspace>();
         let mut store = state.store()?;
         store.ensure_current(window.label(), &id, require_current.unwrap_or(false))?;
         store.select(&id)?;
-        if window.label() == "main" {
+        let activated = store.get(&id).ok().map(|p| {
+            (
+                p.id.clone(),
+                p.config.name.clone(),
+                p.config.root.clone(),
+                store.projects.len(),
+            )
+        });
+        let previous = if window.label() == "main" {
             store.previous()?
         } else {
             None
-        }
+        };
+        (previous, activated)
     };
+    if let Some((pid, pname, rpath, count)) = activated {
+        crate::suite::notify_project_activated(&app, &pid, &pname, &rpath, count);
+    }
     memory::check(&app, Some(&id));
     if window.label() == "main" {
         // The caller already knows the selected ID. Other windows still need
@@ -272,15 +284,27 @@ pub fn launch_project(
     require_current: Option<bool>,
 ) -> Answer<Option<String>> {
     let source = window.label().to_owned();
-    let start = {
+    let (start, activated) = {
         let state = app.state::<Workspace>();
         let mut store = state.store()?;
         // Check and launch under the same lock, before writing any job.
         if require_current.unwrap_or(false) {
             store.ensure_current(&source, &id, true)?;
         }
-        store.begin(&id, revision, &source, action)?
+        let start = store.begin(&id, revision, &source, action)?;
+        let activated = store.get(&id).ok().map(|p| {
+            (
+                p.id.clone(),
+                p.config.name.clone(),
+                p.config.root.clone(),
+                store.projects.len(),
+            )
+        });
+        (start, activated)
     };
+    if let Some((pid, pname, rpath, count)) = activated {
+        crate::suite::notify_project_activated(&app, &pid, &pname, &rpath, count);
+    }
     memory::check(&app, Some(&id));
     notify(&app);
     match start {
