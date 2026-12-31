@@ -238,6 +238,24 @@ export function Lab({
     </>
   )
 
+  const [devMode, setDevMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('su.devMode') === '1'
+    } catch {
+      return false
+    }
+  })
+
+  const toggleDevMode = () => {
+    const next = !devMode
+    setDevMode(next)
+    try {
+      localStorage.setItem('su.devMode', next ? '1' : '0')
+    } catch {}
+    window.dispatchEvent(new Event('su-dev-mode'))
+    tell(next ? '已显示「应用中心（后台服务与端口监控）」' : '已隐藏后台服务监控，界面恢复精简模式')
+  }
+
   const openSuite = async (url: string, name: string) => {
     try {
       await invoke('open_suite_url', { url })
@@ -289,6 +307,32 @@ export function Lab({
               <ArrowUpRight size={14} />
             </button>
           </div>
+          <p className="hint" style={{ paddingTop: 2 }}>
+            一键场景联动套餐（自动同步所有运行中的素序应用开关）：
+          </p>
+          <div className="buttons" style={{ flexWrap: 'wrap', paddingBottom: 10 }}>
+            <button onClick={() => void openSuite('activitylogger://preset?mode=writer', '写作者套餐')}>
+              写作者套餐
+            </button>
+            <button onClick={() => void openSuite('activitylogger://preset?mode=office', '上班族套餐')}>
+              上班族套餐
+            </button>
+            <button onClick={() => void openSuite('activitylogger://preset?mode=quiet', '安静单品模式')}>
+              安静单品模式
+            </button>
+          </div>
+        </Card>
+        <Card title="界面精简与开发者选项">
+          <Row
+            icon={Activity}
+            title="显示后台服务与端口监控（开发者模式）"
+            desc="默认对日常用户隐藏「应用中心」的本地进程、Docker 与端口监控；开发者可随时打开。"
+            extra={
+              <button onClick={toggleDevMode}>
+                {devMode ? '已开启 · 点击隐藏' : '未开启 · 点击显示'}
+              </button>
+            }
+          />
         </Card>
         <Card title="窗口复用测试 · 样例窗口" extra={launch}>
           <Row

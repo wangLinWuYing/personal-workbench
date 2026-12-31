@@ -73,6 +73,13 @@ const utilityPages = [
 function App() {
   const [data, setData] = useState<Snapshot>()
   const [page, setPage] = useState<Page>('home')
+  const [devMode, setDevMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('su.devMode') === '1'
+    } catch {
+      return false
+    }
+  })
   const [ticket, requestTicket] = useState<string>()
   const [memoryDate, setMemoryDate] = useState<string>()
   const [pendingOnly, setPendingOnly] = useState(false)
@@ -97,6 +104,15 @@ function App() {
   currentPage.current = page
   const notified = useRef(false)
   const timer = useRef<number>(undefined)
+  useEffect(() => {
+    const sync = () => {
+      try {
+        setDevMode(localStorage.getItem('su.devMode') === '1')
+      } catch {}
+    }
+    window.addEventListener('su-dev-mode', sync)
+    return () => window.removeEventListener('su-dev-mode', sync)
+  }, [])
   function tell(message: string) {
     window.clearTimeout(timer.current)
     setToast(message)
@@ -448,13 +464,15 @@ function App() {
             <LayoutDashboard size={17} />
             工作台
           </button>
-          <button
-            className={page === 'service' ? 'active' : ''}
-            onClick={() => navigate('service')}
-          >
-            <SquareTerminal size={17} />
-            应用中心 <AlertCount />
-          </button>
+          {devMode && (
+            <button
+              className={page === 'service' ? 'active' : ''}
+              onClick={() => navigate('service')}
+            >
+              <SquareTerminal size={17} />
+              应用中心 <AlertCount />
+            </button>
+          )}
           <button
             className={page === 'library' ? 'active' : ''}
             onClick={() => actions.library(null)}
