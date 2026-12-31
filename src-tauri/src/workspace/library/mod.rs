@@ -1,3 +1,4 @@
+pub mod references;
 pub(super) mod scan;
 #[cfg(test)]
 mod tests;
@@ -34,6 +35,12 @@ pub(super) fn init(db: &Connection) -> Answer<()> {
             asset TEXT NOT NULL REFERENCES media(id) ON DELETE CASCADE,
             project TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
             PRIMARY KEY(asset,project));
+        CREATE TABLE IF NOT EXISTS media_decisions(
+            asset TEXT NOT NULL, project TEXT NOT NULL,
+            note TEXT NOT NULL REFERENCES memory_entries(id) ON DELETE CASCADE,
+            PRIMARY KEY(asset,project,note),
+            FOREIGN KEY(asset,project) REFERENCES media_links(asset,project) ON DELETE CASCADE);
+        CREATE TABLE IF NOT EXISTS media_views(name TEXT PRIMARY KEY, project TEXT REFERENCES projects(id) ON DELETE CASCADE, query TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS media_by_project ON media_links(project);
     ",
     )
@@ -88,7 +95,7 @@ pub struct View {
     items: Vec<Asset>,
     busy: bool,
 }
-#[derive(Deserialize, Clone, Copy, Default, PartialEq)]
+#[derive(Deserialize, Serialize, Clone, Copy, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub enum By {
     #[default]
@@ -96,9 +103,20 @@ pub enum By {
     Project,
     Kind,
 }
-#[derive(Deserialize, Default)]
+#[derive(Deserialize, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+enum Smart {
+    #[default]
+    All,
+    Week,
+    Orphan,
+    Offline,
+    Shared,
+}
+#[derive(Deserialize, Serialize, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct Query {
+    smart: Smart,
     recent: bool,
     project: Option<String>,
     by: By,
@@ -341,7 +359,18 @@ impl Store {
         let mut items = vec![];
         let search = q.search.trim().to_lowercase();
         let limit = q.limit.unwrap_or(48).clamp(1, 120);
+        let cutoff = super::model::now().saturating_sub(7 * 86400) * 1000;
         for asset in self.assets(None, q.project.as_deref())? {
+            let include = match q.smart {
+                Smart::All => true,
+                Smart::Week => asset.modified >= cutoff,
+                Smart::Orphan => asset.projects.is_empty(),
+                Smart::Offline => asset.offline,
+                Smart::Shared => asset.projects.len() > 1,
+            };
+            if !include {
+                continue;
+            }
             totals.add(&asset);
             let mut selected = q.group.is_none();
             let mut group = |key: &str, name: &str| {

@@ -1,3 +1,4 @@
+import { Usage, Views, type Smart } from './References'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import {
@@ -358,6 +359,13 @@ export function Preview({
                   </button>
                 )}
               </div>
+              {item.projects.length > 0 && (
+                <Usage
+                  key={JSON.stringify([item.id, item.projects, tick])}
+                  item={item}
+                  projects={projects}
+                />
+              )}
             </>
           ))}
       </div>
@@ -523,6 +531,7 @@ export function Library({
   a,
   show,
 }: Props) {
+  const [smart, filter] = useState<Smart>('all')
   const [by, setBy] = useState<By>('location')
   const [search, find] = useState('')
   const [group, select] = useState<string | null>(null)
@@ -531,7 +540,7 @@ export function Library({
   const [selection, pick] = useState<Set<string>>()
   const [destination, dest] = useState('')
   const { view, error } = useMedia(
-    { by, search, offset, group, project: scope },
+    { smart, by, search, offset, group, project: scope },
     tick,
   )
   const [last, keep] = useState<View>()
@@ -547,8 +556,7 @@ export function Library({
     pick(undefined)
   }
   useEffect(() => {
-    if (view && group && !current) choose(null)
-    else if (view && offset > 0 && offset >= view.matches) move(0)
+    if (view && offset > 0 && offset >= view.matches) move(0)
   }, [view, group, current, offset])
   async function run(changeSet: Change) {
     setChanging(true)
@@ -581,6 +589,7 @@ export function Library({
           value={scope ?? ''}
           onChange={(e) => {
             setScope(e.target.value || null)
+            if (smart === 'orphan') filter('all')
             choose(null)
             find('')
           }}
@@ -639,6 +648,21 @@ export function Library({
         </div>
       ) : (
         <>
+          <Views
+            rules={{ smart, by, search, group, project: scope }}
+            apply={(q) => {
+              filter(q.smart)
+              setBy(q.by)
+              find(q.search)
+              setScope(q.project)
+              choose(q.group)
+            }}
+          />
+          {group && view && !current && (
+            <button className="link" onClick={() => choose(null)}>
+              此分组暂无素材 · 清除分组
+            </button>
+          )}
           <Card
             title="素材分布"
             style="distribution-card"

@@ -297,6 +297,8 @@ fn main() {
             workspace::library::media_change,
             workspace::library::media_view,
             workspace::library::media_item,
+            workspace::library::references::media_usage,
+            workspace::library::references::media_views,
             workspace::library::media_search,
             workspace::library::media_show,
             workspace::library::media_file,

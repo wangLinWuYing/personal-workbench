@@ -159,6 +159,33 @@ window.__TAURI_INTERNALS__ = {
             )
             .map((e) => ({ ...e, observed: args.query.from + 46000 })),
         }
+      case 'media_item':
+        return {
+          id: args.id,
+          projects: ['05', '07'],
+          name: files[0],
+          path: '/旅途/' + files[0],
+          kind: 'SKETCH',
+          modified: ts * 1000,
+          bytes: 250000,
+        }
+      case 'media_usage':
+        return [
+          {
+            id: '1',
+            project: '05',
+            ticket: true,
+            detail: '第十二页还缺一段山路。',
+          },
+          {
+            id: '2',
+            project: '07',
+            selected: !!args.mark,
+            detail: '沿用手册里的群山轮廓。',
+          },
+        ]
+      case 'media_views':
+        return []
       case 'media_view':
         return {
           items: files.map((name, i) => ({
@@ -198,6 +225,20 @@ async function ready() {
   sel.dispatchEvent(new Event('change', { bubbles: true }))
   await pause(120)
   assert(find('.landscape.' + SCENE), 'scene not applied')
+  if (TEST === 'art') {
+    find('.media-tile').click()
+    await pause(200)
+    find('.usage details summary').click()
+    find('.usage input').click()
+    await pause(150)
+    assert(
+      document.querySelectorAll('.usage article').length === 2 &&
+        find('.usage').innerText.includes('决定沿用'),
+      'missing reference',
+    )
+    find('.usage details summary').click()
+    find('.usage').scrollIntoView({ block: 'nearest' })
+  }
   if (TEST === 'empty' || TEST === 'hidden') {
     assert(
       !find('.week') && !calls.some((x) => x[0] === 'memory_week'),
