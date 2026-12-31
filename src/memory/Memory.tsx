@@ -1,6 +1,7 @@
 import { send, type Impact } from '../reports/model'
 import { useEffect, useRef, useState, Fragment } from 'react'
 import {
+  ArrowUpRight,
   ChevronRight,
   ChevronLeft,
   FileText,
@@ -12,6 +13,8 @@ import {
   History,
   Radio,
 } from 'lucide-react'
+import { Week, useLocalClock } from './Week'
+import { localDate } from './calendar'
 import { Card } from '../ui'
 import { type Actions, type Project, when } from '../projects/model'
 import {
@@ -230,19 +233,23 @@ export function MemoryPage({
   setScope,
   active,
   pendingOnly,
+  initialDate,
 }: Props & {
+  initialDate?: string
   pendingOnly: boolean
   setScope: (p: string | null) => void
   active?: string
 }) {
   const { open, checkbox, dialog } = useRecord({ projects, a, scope })
-  const [days, range] = useState(0)
-  const [date, pickDate] = useState(() =>
-    new Date().toLocaleDateString('sv-SE'),
-  )
+  const now = useLocalClock()
+  const [days, range] = useState(initialDate ? -1 : 0)
+  const [date, pickDate] = useState(() => initialDate ?? localDate(now))
   const start = new Date(date + 'T00:00:00')
-  const end = new Date(start)
-  end.setDate(end.getDate() + 1)
+  const end = new Date(
+    start.getFullYear(),
+    start.getMonth(),
+    start.getDate() + 1,
+  )
   const [filter, choose] = useState(pendingOnly ? 'pending' : '')
   const [text, type] = useState('')
   const [search, find] = useState('')
@@ -335,6 +342,17 @@ export function MemoryPage({
           {busy ? '补查中…' : scope ? '补查项目' : '全部补查'}
         </button>
       </div>
+      {days === -1 && (
+        <Week
+          now={now}
+          scope={scope}
+          selected={date}
+          choose={(key) => {
+            pickDate(key)
+            page(0)
+          }}
+        />
+      )}
       <div className="memo-grid">
         <Card
           title="时间线"
@@ -416,6 +434,8 @@ export function MemoryPage({
             </div>
           ) : (
             view.items.map((x, i) => {
+              const project =
+                !x.archived && projects.find((p) => p.id === x.project)
               const Icon = icons[x.kind]
               const todo = x.kind === 'note' && x.title === '待办'
               const date = day(x.observed)
@@ -462,6 +482,16 @@ export function MemoryPage({
                         {x.detail}
                       </span>
                     </button>
+                    {project && (
+                      <button
+                        className="return-project"
+                        title={'回到项目 · ' + project.name + '（不启动应用）'}
+                        aria-label={'回到项目 · ' + project.name}
+                        onClick={() => a.board(project)}
+                      >
+                        <ArrowUpRight size={15} />
+                      </button>
+                    )}
                   </div>
                 </Fragment>
               )

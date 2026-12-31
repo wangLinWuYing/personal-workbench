@@ -304,6 +304,7 @@ fn main() {
             workspace::backups::backups,
             workspace::reports::reports,
             workspace::memory::memory_card,
+            workspace::memory::memory_week,
             workspace::memory::memory_view,
             workspace::memory::memory_edit,
             workspace::memory::memory_check,

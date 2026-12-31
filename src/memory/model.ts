@@ -82,9 +82,13 @@ export function useMemoryCard(project: string | null, tasks: boolean) {
     tasks,
   })
 }
+export function useWeek(project: string | null, edges: number[]) {
+  return useMemory<number[]>('memory_week', { project, edges }, 650)
+}
 function useMemory<T>(
   command: string,
   args: object,
+  delay = 60,
 ): { view?: T; error?: string } {
   const key = JSON.stringify(args)
   const [result, setResult] = useState<{
@@ -111,7 +115,7 @@ function useMemory<T>(
       queued = window.setTimeout(() => {
         queued = undefined
         if (!document.hidden) void refresh()
-      }, 60)
+      }, delay)
     }
     const stop = onResume(refresh)
     document.addEventListener('visibilitychange', changed)
@@ -130,6 +134,6 @@ function useMemory<T>(
       document.removeEventListener('visibilitychange', changed)
       for (const l of listeners) void l.then((stop) => stop()).catch(() => {})
     }
-  }, [command, key])
+  }, [command, key, delay])
   return result?.key === key ? result : {}
 }

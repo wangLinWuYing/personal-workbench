@@ -333,6 +333,39 @@ impl Store {
         Ok(Card { pending, items })
     }
 
+    // Local calendar boundaries come from the webview (including DST).
+    // Keep both queries index-only. Never transfer titles or paths for the chart.
+    fn week(&self, project: Option<&str>, edges: &[u64]) -> Answer<Vec<u64>> {
+        if edges.len() != 7 * 12 + 1
+            || edges[0] < now().saturating_sub(KEEP)
+            || edges
+                .windows(2)
+                .any(|t| t[1] < t[0] || t[1] - t[0] > 6 * 3600)
+            || edges[84] - edges[0] > 8 * 86400
+        {
+            return Err("无效的足迹时间范围".into());
+        }
+        let sql = if let Some(id) = project {
+            self.get(id)?;
+            "SELECT count(*) FROM memory_entries WHERE observed>=?1 AND observed<?2 AND project=?3"
+        } else {
+            "SELECT count(*) FROM memory_entries WHERE observed>=?1 AND observed<?2"
+        };
+        let mut count = self.db.prepare_cached(sql).map_err(error)?;
+        edges
+            .windows(2)
+            .map(|t| {
+                let read = |r: &rusqlite::Row<'_>| r.get(0);
+                if let Some(id) = project {
+                    count.query_row(params![t[0], t[1], id], read)
+                } else {
+                    count.query_row(params![t[0], t[1]], read)
+                }
+                .map_err(error)
+            })
+            .collect()
+    }
+
     fn timeline(&self, q: Query) -> Answer<View> {
         if let Some(p) = q.project.as_deref() {
             self.get(p)?;
@@ -500,6 +533,22 @@ pub async fn memory_card(
         app.state::<Workspace>()
             .store()?
             .card(project.as_deref(), tasks)
+    })
+    .await
+    .map_err(error)?
+}
+#[tauri::command]
+pub async fn memory_week(
+    window: WebviewWindow,
+    app: AppHandle,
+    project: Option<String>,
+    edges: Vec<u64>,
+) -> Answer<Vec<u64>> {
+    permit(window.label(), "memory")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Workspace>()
+            .store()?
+            .week(project.as_deref(), &edges)
     })
     .await
     .map_err(error)?

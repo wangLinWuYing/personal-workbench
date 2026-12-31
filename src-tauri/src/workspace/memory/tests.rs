@@ -533,6 +533,12 @@ fn dashboard_large_timeline() {
             })
             .unwrap();
         let full = start.elapsed();
+        let end = now() + 1;
+        let edges: Vec<_> = (0..=84).rev().map(|i| end - i * 7200).collect();
+        let start = std::time::Instant::now();
+        let counts = s.week(scope.as_deref(), &edges).unwrap();
+        eprintln!("week 100k scoped={} {:?}", scope.is_some(), start.elapsed());
+        assert_eq!(counts.iter().sum::<u64>(), timeline.total);
         let start = std::time::Instant::now();
         let card = s.card(scope.as_deref(), false).unwrap();
         eprintln!(
@@ -606,4 +612,57 @@ fn unchanged_recheck_only_updates_status_and_then_records_next_write() {
     assert_eq!(scan(&ws, &key, &root.0, false), 1);
     assert_eq!(scan(&ws, &key, &root.0, false), 0);
     assert_eq!(rows(&ws).len(), 1);
+}
+
+#[test]
+fn week_matches_observation_boundaries_scope_and_archival() {
+    let mut s = store();
+    let a = s.save(None, 0, draft(), false).unwrap();
+    let b = s
+        .save(
+            None,
+            0,
+            Config {
+                root: "/example/other".into(),
+                ..draft()
+            },
+            false,
+        )
+        .unwrap();
+    let start = now() - 7 * 86400;
+    let mut edges: Vec<_> = (0..=84).map(|i| start + i * 7200).collect();
+    edges[1] -= 3600;
+    for (project, kind, at) in [
+        (&a, "note", start - 1),
+        (&a, "note", start),
+        (&b, "file", edges[1] - 1),
+        (&a, "file", edges[1]),
+        (&a, "note", edges[84] - 1),
+        (&b, "file", edges[84]),
+    ] {
+        Entry {
+            kind,
+            source: "catchup",
+            title: "标题",
+            detail: "正文",
+            observed: at,
+            occurred: Some(start - 1),
+            since: None,
+        }
+        .insert(&s.db, project)
+        .unwrap();
+    }
+    let counts = s.week(None, &edges).unwrap();
+    assert_eq!(counts.len(), 84);
+    assert_eq!((counts[0], counts[1], counts[83]), (2, 1, 1));
+    assert_eq!(counts.iter().sum::<u64>(), 4);
+    assert_eq!(s.week(Some(&b), &edges).unwrap().iter().sum::<u64>(), 1);
+    s.remove(&a, 1).unwrap();
+    assert!(s.week(Some(&a), &edges).is_err());
+    assert_eq!(s.week(None, &edges).unwrap().iter().sum::<u64>(), 3);
+    assert_eq!(s.week(Some(&b), &edges).unwrap()[0], 1);
+    assert!(s.week(None, &edges[1..]).is_err());
+    edges.swap(1, 2);
+    assert!(s.week(None, &edges).is_err());
+    assert!(s.week(None, &[0; 85]).is_err());
 }
