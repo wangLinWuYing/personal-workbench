@@ -1,5 +1,7 @@
 # 个人工作台 · Personal Workbench
 
+[![CI](https://github.com/wangLinWuYing/personal-workbench/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/wangLinWuYing/personal-workbench/actions/workflows/ci.yml)
+
 把一个本地文件夹和散落在其他位置的工程、资料、应用、网页存成项目。点一次「继续工作」就能按预设顺序打开它们。每个项目可以有自己的首页，同一份素材也可以同时关联多个项目。
 
 当前为 **日用打磨第六轮，v0.11.0 候选版**。使用 Tauri 2、React、TypeScript、Rust 和 SQLite。macOS 已接入原生启动、按需窗口预览和后台服务监控，Windows 适配仍在规划中。
