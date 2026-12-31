@@ -50,6 +50,7 @@ import { DraftProvider, QuickNote } from './memory/Notes'
 import { MemoryPage } from './memory/Memory'
 import './memory/memory.css'
 import './reports/reports.css'
+import './desk/journey.css'
 
 const Editor = lazy(() =>
   import('./projects/Editor').then((m) => ({ default: m.Editor })),
@@ -72,6 +73,7 @@ const utilityPages = [
 function App() {
   const [data, setData] = useState<Snapshot>()
   const [page, setPage] = useState<Page>('home')
+  const [memoryDate, setMemoryDate] = useState<string>()
   const [pendingOnly, setPendingOnly] = useState(false)
   const [scope, setScope] = useState<string | null>(null)
   const [preview, setPreview] = useState<string | null>(null)
@@ -329,7 +331,8 @@ function App() {
       setScope(project)
       navigate('reports')
     },
-    memory(project, pending = false) {
+    memory(project, pending = false, date) {
+      setMemoryDate(date)
       setPendingOnly(pending)
       setScope(project)
       navigate('memory')
@@ -530,7 +533,7 @@ function App() {
             <Database size={14} />
             本机存储
           </span>
-          <small>日用版 · 0.10.2</small>
+          <small>日用版 · 0.11.0</small>
         </div>
       </aside>
       <main>
@@ -573,7 +576,8 @@ function App() {
             </Suspense>
           ) : page === 'memory' ? (
             <MemoryPage
-              key={pendingOnly ? 'pending' : 'timeline'}
+              key={pendingOnly ? 'pending' : (memoryDate ?? 'timeline')}
+              initialDate={memoryDate}
               pendingOnly={pendingOnly}
               a={actions}
               projects={space.projects}
@@ -620,7 +624,7 @@ function App() {
                   ? '拖入窗口即可关联资源'
                   : page === 'privacy'
                     ? '仅使用独立样例数据'
-                    : '个人工作台 · 0.10.2'}
+                    : '个人工作台 · 0.11.0'}
           </span>
         </footer>
       </main>

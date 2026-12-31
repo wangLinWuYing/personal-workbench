@@ -61,7 +61,7 @@ export function ProjectMark({ p }: { p: Project }) {
   )
 }
 
-function ResumeButton({ p, a }: ViewProps) {
+export function ResumeButton({ p, a }: ViewProps) {
   const [opening, setOpening] = useState(false)
   async function temporary() {
     setOpening(true)
@@ -106,11 +106,7 @@ function ResumeButton({ p, a }: ViewProps) {
   )
 }
 
-export function Banner({ p, a, home = false }: ViewProps & { home?: boolean }) {
-  const { config, last } = p.details
-  const recent = last
-    ? '上次打开 · ' + when(last.at) + ' · ' + appName(last.target)
-    : ''
+function Banner({ p, a }: ViewProps) {
   return (
     <div className="banner project-banner">
       <div className="project-title">
@@ -119,42 +115,17 @@ export function Banner({ p, a, home = false }: ViewProps & { home?: boolean }) {
           <h1 className="truncate" title={p.name}>
             {p.name}
           </h1>
-          {home && recent && (
-            <small className="truncate" title={recent}>
-              {recent}
-            </small>
-          )}
-          {(!home || !recent) && (
-            <small className="truncate" title={config.root}>
-              {config.root}
-            </small>
-          )}
+          <small className="truncate" title={p.details.config.root}>
+            {p.details.config.root}
+          </small>
         </div>
-        {home ? (
-          <div className="banner-links">
-            <button
-              className="glass"
-              onClick={() => a.launch(p, { type: 'reveal' })}
-              disabled={p.busy}
-              title={config.root}
-              aria-label="打开主文件夹"
-            >
-              <Folder size={15} />
-            </button>
-            <button className="glass" onClick={() => a.switchTo(p)}>
-              项目详情
-              <ChevronRight size={13} />
-            </button>
-          </div>
-        ) : (
-          <button
-            className="glass"
-            onClick={() => a.edit({ project: p, tab: 'info' })}
-          >
-            <Settings2 size={14} />
-            项目设置
-          </button>
-        )}
+        <button
+          className="glass"
+          onClick={() => a.edit({ project: p, tab: 'info' })}
+        >
+          <Settings2 size={14} />
+          项目设置
+        </button>
       </div>
       <ResumeButton p={p} a={a} />
     </div>

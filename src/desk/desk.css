@@ -700,15 +700,6 @@ header h1.truncate {
     gap: 8px;
   }
 }
-.banner-links {
-  margin-left: auto;
-  align-self: flex-start;
-  display: flex;
-  gap: 7px;
-}
-.banner-links .glass:first-child {
-  padding: 8px 10px;
-}
 .compact-project .recent-time {
   flex: none;
   font-size: 11px;
@@ -769,10 +760,6 @@ main:has(.desk-grid) > header {
 }
 .content:has(> .desk-grid) + footer {
   padding-block: 9px;
-}
-.content:has(> .desk-grid) .project-banner {
-  height: 138px;
-  padding: 17px 21px;
 }
 .desk-grid .desk-cell:not(.apps) > .card {
   padding-block: 10px 9px;

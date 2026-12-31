@@ -72,8 +72,9 @@ type Draft = { title: string; detail: string }
 type Drafts = Record<string, Draft>
 function useDrafts() {
   const [drafts, set] = useState<Drafts>({})
+  const [tickets, setTickets] = useState<Record<string, string>>({})
   const [saving, setSaving] = useState(false)
-  return { drafts, set, saving, setSaving }
+  return { drafts, set, saving, setSaving, tickets, setTickets }
 }
 const DraftContext = createContext<ReturnType<typeof useDrafts> | null>(null)
 // Drafts stay in the main webview. They never enter SQLite or a report until saved.
@@ -85,7 +86,7 @@ export function DraftProvider({
   projects: Project[]
 }) {
   const state = useDrafts()
-  const { drafts, set } = state
+  const { drafts, set, tickets, setTickets } = state
   useEffect(() => {
     const live = new Set(projects.map((p) => p.id))
     if (Object.keys(drafts).some((id) => !live.has(id))) {
@@ -93,8 +94,36 @@ export function DraftProvider({
         Object.fromEntries(Object.entries(prev).filter(([id]) => live.has(id))),
       )
     }
-  }, [projects, drafts, set])
+    if (Object.keys(tickets).some((id) => !live.has(id))) {
+      setTickets((prev) =>
+        Object.fromEntries(Object.entries(prev).filter(([id]) => live.has(id))),
+      )
+    }
+  }, [projects, drafts, set, tickets, setTickets])
   return <DraftContext.Provider value={state}>{children}</DraftContext.Provider>
+}
+
+// A handoff and an ordinary note can both be in progress for one project.
+export function useTicketDraft(id: string) {
+  const { tickets, setTickets, saving, setSaving } = useContext(DraftContext)!
+  const draft = tickets[id] ?? ''
+  const set = (text: string) => setTickets((prev) => ({ ...prev, [id]: text }))
+  async function save() {
+    if (!draft.trim() || saving) return
+    setSaving(true)
+    try {
+      await edit({
+        type: 'note',
+        project: id,
+        title: '待办',
+        detail: draft.trim(),
+      })
+      set('')
+    } finally {
+      setSaving(false)
+    }
+  }
+  return { draft, set, busy: saving, save }
 }
 
 type ComposerProps = {

@@ -1,0 +1,148 @@
+import { useEffect, useRef, useState } from 'react'
+import { ChevronRight, Ticket, TrainFront } from 'lucide-react'
+import { Modal } from './Assets'
+import { useMemoryCard } from '../memory/model'
+import { useTicketDraft } from '../memory/Notes'
+import { description, type Project, type Actions } from '../projects/model'
+import { localDate } from '../memory/calendar'
+
+function LastStop({ p, a }: { p: Project; a: Actions }) {
+  const { view, error } = useMemoryCard(p.id, true)
+  const first = view?.items[0]
+  if (error)
+    return (
+      <small role="alert" className="danger">
+        {error}
+      </small>
+    )
+  if (!first)
+    return (
+      <small>
+        {view
+          ? '保存后可在这个项目的「工作记忆 → 待办」中找到。'
+          : '正在读取本项目的待办…'}
+      </small>
+    )
+  return (
+    <button className="last-stop" onClick={() => a.memory(p.id, true)}>
+      <span className="grow">
+        <small>最近的待办</small>
+        <span className="truncate" title={first.detail}>
+          {first.detail}
+        </span>
+      </span>
+      全部 {view.pending} 项<ChevronRight size={14} />
+    </button>
+  )
+}
+
+export function NextStop({ p, a, now }: { p: Project; a: Actions; now: Date }) {
+  const [visible, show] = useState(false)
+  const [error, warn] = useState('')
+  const field = useRef<HTMLTextAreaElement>(null)
+  const { draft, set, busy, save } = useTicketDraft(p.id)
+  useEffect(() => {
+    if (visible) field.current?.focus()
+  }, [visible])
+  async function submit() {
+    if (!draft.trim() || busy) return
+    warn('')
+    try {
+      await save()
+      show(false)
+      a.tell('已加入「' + p.name + '」的待办')
+    } catch (e) {
+      warn(String(e))
+    }
+  }
+  return (
+    <>
+      <button
+        className="ticket-link"
+        title="查看本项目待办，给下次留一句话"
+        onClick={() => {
+          warn('')
+          show(true)
+        }}
+      >
+        <Ticket size={15} />
+        下一站{draft.trim() && <i aria-label="有未保存的待办" />}
+      </button>
+      {visible && (
+        <Modal
+          title="下一站"
+          style="note-dialog ticket"
+          close={() => {
+            if (!busy) show(false)
+          }}
+        >
+          <div className="pass">
+            <div className="grow">
+              <small>项目车票</small>
+              <h2 className="truncate" title={p.name}>
+                {p.name}
+              </h2>
+              <div className="track">
+                <i />
+                <span />
+                <TrainFront size={18} />
+                <span />
+                <i />
+              </div>
+              <div className="truncate" title={description(p)}>
+                {description(p)}
+              </div>
+            </div>
+            <div className="stub">
+              <span>{now.getFullYear()}</span>
+              <b>{localDate(now).slice(5).replace('-', ' / ')}</b>
+              <span>星期{'日一二三四五六'[now.getDay()]}</span>
+              <i aria-hidden="true" />
+            </div>
+          </div>
+          <div className="sheet-body">
+            <LastStop p={p} a={a} />
+            <label>
+              下次从哪里继续？
+              <textarea
+                value={draft}
+                ref={field}
+                maxLength={12000}
+                disabled={busy}
+                placeholder="写给下次打开这个项目的自己…"
+                onChange={(e) => set(e.target.value)}
+                onKeyDown={(e) => {
+                  if (
+                    (e.metaKey || e.ctrlKey) &&
+                    e.key === 'Enter' &&
+                    !e.nativeEvent.isComposing
+                  ) {
+                    e.preventDefault()
+                    if (!e.repeat) void submit()
+                  }
+                }}
+              />
+            </label>
+            {error && (
+              <small role="alert" className="danger">
+                {error}
+              </small>
+            )}
+            <div className="inline">
+              <small className="grow">
+                {draft ? '草稿保留至退出 · ' : ''}⌘ / Ctrl + Enter
+              </small>
+              <button
+                className="primary"
+                disabled={busy || !draft.trim()}
+                onClick={submit}
+              >
+                {busy ? '正在保存…' : '保存为待办'}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </>
+  )
+}

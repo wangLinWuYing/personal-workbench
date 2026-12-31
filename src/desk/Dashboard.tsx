@@ -1,3 +1,4 @@
+import { Journey } from './Journey'
 import { MemoryCard } from '../memory/Memory'
 import { useEffect, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
@@ -22,7 +23,6 @@ import { useApps } from '../center/model'
 import { Favorite, MiniServices } from '../center/Widgets'
 import { Card, Icon } from '../ui'
 import {
-  Banner,
   ProjectMark,
   Resources,
   SavedPlans,
@@ -562,25 +562,13 @@ export function Dashboard({ p, projects, a, scoped, show, tick }: Props) {
   const { mode, version } = layout
   return (
     <>
-      {p ? (
-        <Banner p={p} a={a} home />
-      ) : (
-        <div className="banner welcome">
-          <div className="project-title">
-            <div>
-              <h1>从一个文件夹开始</h1>
-              <small>把项目、常用应用和散落的素材放在一起。</small>
-            </div>
-          </div>
-          <div className="hero-actions">
-            <button className="primary" onClick={choose}>
-              <FolderPlus size={15} />
-              选择主文件夹
-            </button>
-            <span>也可以直接拖入窗口</span>
-          </div>
-        </div>
-      )}
+      <Journey
+        p={p}
+        a={a}
+        choose={choose}
+        scope={project}
+        showWeek={layout.tiles.some((t) => t.kind === 'memory')}
+      />
       <div className="desk-scope">
         {project ? (
           <>
@@ -607,7 +595,11 @@ export function Dashboard({ p, projects, a, scoped, show, tick }: Props) {
             <b>全部项目</b>
             <div className="scope-projects">
               {sorted.map((x) => (
-                <button key={x.id} onClick={() => a.board(x)}>
+                <button
+                  key={x.id}
+                  aria-current={x.id === p?.id}
+                  onClick={() => a.board(x)}
+                >
                   <ProjectMark p={x} />
                   <span className="truncate">{x.name}</span>
                 </button>
