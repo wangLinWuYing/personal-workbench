@@ -72,6 +72,26 @@ window.__TAURI_INTERNALS__ = {
   invoke: async (cmd, args = {}) => {
     calls.push([cmd, args])
     switch (cmd) {
+      case 'ticket':
+        return {
+          options: [{ name: '路线图.pdf', source: '项目素材', key: 'route' }],
+          pins:
+            TEST === 'ticket'
+              ? [
+                  { key: 'layout', name: '手册.indd', state: '已打开' },
+                  { key: 'image', name: '小站.jpg', state: '离线或不可用' },
+                  {
+                    key: 'route',
+                    name: '路线图.pdf',
+                    state: '可补开',
+                    changed: true,
+                  },
+                ]
+              : [],
+          note: TEST === 'ticket' ? 'abc' : null,
+          detail: '先画第 12 页，再确认路线图。',
+          messages: ['已打开'],
+        }
       case 'read_drafts':
         return []
       case 'write_draft':

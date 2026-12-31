@@ -533,3 +533,142 @@
   color: var(--ink);
   font-size: 13px;
 }
+
+.shell {
+  --accent: #306963;
+  --line: #e1e5e4;
+  --muted: #64716e;
+  background: #f6f7f5;
+  color: #1f302f;
+}
+.shell aside {
+  background: #e9eeeb;
+  border-color: #dce4e0;
+}
+.shell nav button,
+.shell .side-tail,
+.shell .group-heading {
+  color: #475855;
+}
+.shell nav button.active,
+.shell .scope-projects [aria-current='true'],
+.shell .todo-tab,
+.shell .week .today {
+  color: #235c54;
+  background: #fff;
+  border-color: #c5d8cf;
+}
+.shell .week .bars {
+  color: #83aba0;
+}
+.shell .week .today .bars,
+.shell .week button:hover .bars {
+  color: #347968;
+}
+.shell .week button:hover,
+.shell .week button[aria-pressed='true'] {
+  background: #e9f2ef;
+  color: #255649;
+  box-shadow: none;
+}
+.shell .card {
+  border-radius: 11px;
+  background: white;
+  box-shadow: none;
+}
+.shell .link:hover {
+  color: #173d35;
+}
+.shell .primary:not(.journey-copy button):hover {
+  background: #245149;
+}
+.shell .primary {
+  box-shadow: none;
+}
+.shell .desk-grid .card h2 {
+  letter-spacing: 0.02em;
+}
+.shell .ticket[open] {
+  width: min(585px, 90vw);
+}
+.pass {
+  flex-shrink: 0;
+}
+.ticket .sheet-body {
+  gap: 12px;
+}
+.ticket .last-stop {
+  background: #f0f4f1;
+}
+.ticket .carry {
+  font-size: 13px;
+}
+.carry summary {
+  color: var(--accent);
+  cursor: pointer;
+  padding: 4px 0;
+}
+.carry summary svg {
+  vertical-align: -2px;
+  margin-inline: 3px;
+}
+.carry input[type='search'] {
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  width: 100%;
+  margin: 6px 0;
+}
+.carry-list {
+  max-height: 135px;
+  overflow: auto;
+}
+.ticket .carry-list label {
+  font-size: 13px;
+  font-weight: 450;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+}
+.carry-list input {
+  accent-color: var(--accent);
+}
+.carry-list small {
+  max-width: 38%;
+}
+.carry-row {
+  min-height: 33px;
+  border-bottom: 1px solid var(--line);
+}
+.carry p {
+  overflow-wrap: anywhere;
+  color: #495d58;
+  margin-bottom: 7px;
+  max-height: 72px;
+  overflow: auto;
+}
+.saved-trip {
+  margin: 0 0 10px;
+}
+.fill-missing {
+  background: #225950;
+  border: 0;
+  color: white;
+  margin-top: 10px;
+}
+.fill-missing:hover {
+  background: #163e38;
+}
+.ticket .sheet-title {
+  height: 47px;
+}
+.ticket .pass .grow {
+  padding-block: 10px;
+}
+.ticket .track {
+  margin: 1px 0;
+}
+.ticket textarea {
+  min-height: 74px;
+}

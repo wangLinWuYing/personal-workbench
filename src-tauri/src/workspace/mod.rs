@@ -1,5 +1,6 @@
 pub mod backups;
 pub mod center;
+pub mod handoff;
 pub mod layout;
 pub mod library;
 pub mod memory;
@@ -189,6 +190,7 @@ pub fn select_project(
     id: String,
     details: bool,
     board: Option<bool>,
+    ticket: Option<bool>,
     require_current: Option<bool>,
 ) -> Answer<Option<String>> {
     if !matches!(window.label(), "main" | "project" | "quick") {
@@ -215,7 +217,9 @@ pub fn select_project(
     }
     if details || board == Some(true) {
         present(&app, "main")?;
-        let event = if details {
+        let event = if ticket == Some(true) {
+            "show-ticket"
+        } else if details {
             "show-project"
         } else {
             "show-board"

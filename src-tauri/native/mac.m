@@ -144,6 +144,24 @@ static Match inspect(NSRunningApplication *app, NSURL *target, BOOL raise) {
     return Unknown;
 }
 
+// Read-only. Never raise a window or request permission during ticket preview.
+int wb_presence(const char *raw, const char *handler, int kind) {
+    @autoreleasepool {
+        @try {
+            NSString *path=[NSString stringWithUTF8String:raw];
+            NSURL *target=kind==1 ? [NSURL URLWithString:path] : [NSURL fileURLWithPath:path];
+            NSWorkspace *ws=NSWorkspace.sharedWorkspace;
+            NSURL *url=kind==2 ? target : *handler ? [NSURL fileURLWithPath:[NSString stringWithUTF8String:handler]] :
+                kind==3 ? [ws URLForApplicationWithBundleIdentifier:@"com.apple.finder"] :
+                [ws URLForApplicationToOpenURL:target];
+            if (!url || !target) return Unknown;
+            NSRunningApplication *running=runningAt(url);
+            if (!running) return Missing;
+            return kind==2 ? Matched : inspect(running,target,NO);
+        } @catch (NSException *exception) {return Unknown;}
+    }
+}
+
 static char *launch(NSString *path, NSString *handler, int kind, NSString *previous, BOOL force) {
     if (NSThread.isMainThread)
         return failed(@"系统启动操作必须在后台执行");

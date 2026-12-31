@@ -10,7 +10,7 @@ pub fn launch(target: &Target, previous: Option<&str>, force: bool) -> Outcome {
         .and_then(|_| platform::open(target, previous, force))
         .unwrap_or_else(Outcome::failed)
 }
-pub use platform::{choose, reveal, thumbnail, trusted};
+pub use platform::{choose, presence, reveal, thumbnail, trusted};
 
 #[cfg(target_os = "macos")]
 mod platform {
@@ -23,6 +23,7 @@ mod platform {
         fn wb_reveal(path: *const c_char);
         fn wb_trusted() -> bool;
         fn wb_free(ptr: *mut c_char);
+        fn wb_presence(path: *const c_char, app: *const c_char, kind: c_int) -> c_int;
         fn wb_open(
             path: *const c_char,
             app: *const c_char,
@@ -75,6 +76,21 @@ mod platform {
         unsafe { take(wb_choose(mode)) }
     }
 
+    pub fn presence(t: &Target) -> Option<bool> {
+        let path = cstring(&t.path).ok()?;
+        let app = cstring(t.app.as_deref().unwrap_or_default()).ok()?;
+        let mode = match t.kind {
+            Kind::Web => 1,
+            Kind::App => 2,
+            Kind::Folder => 3,
+            _ => 0,
+        };
+        match unsafe { wb_presence(path.as_ptr(), app.as_ptr(), mode) } {
+            1 => Some(false),
+            2 => Some(true),
+            _ => None,
+        }
+    }
     pub fn open(t: &Target, previous: Option<&str>, force: bool) -> Answer<Outcome> {
         let mode = match t.kind {
             Kind::Web => 1,
@@ -115,6 +131,9 @@ mod platform {
     }
     pub fn choose(_: Kind) -> Answer<Option<String>> {
         Err("此平台的文件选择器尚未接入".into())
+    }
+    pub fn presence(_: &Target) -> Option<bool> {
+        None
     }
     pub fn open(_: &Target, _: Option<&str>, _: bool) -> Answer<Outcome> {
         Err("此平台的启动适配器尚未接入".into())

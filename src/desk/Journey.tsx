@@ -23,12 +23,16 @@ export function Journey({
   scope,
   choose,
   showWeek,
+  ticket,
+  handled,
 }: {
   p?: Project
   a: Actions
   scope: string | null
   choose: () => void
   showWeek: boolean
+  ticket?: string
+  handled: () => void
 }) {
   const now = useLocalClock()
   const [mode, set] = useState<Scene>(sessionScene)
@@ -90,7 +94,16 @@ export function Journey({
             </button>
           )}
         </div>
-        {p && <NextStop key={p.id} p={p} a={a} now={now} />}
+        {p && (
+          <NextStop
+            requested={ticket === p.id}
+            handled={handled}
+            key={p.id}
+            p={p}
+            a={a}
+            now={now}
+          />
+        )}
         <label className="light-switch" title="切换风景 · 仅本次运行有效">
           <Light size={15} />
           {scenes[scene]}

@@ -31,6 +31,11 @@ pub(super) fn init(db: &Connection) -> Answer<()> {
         );
         -- Reverse scans of an ascending index also yield rowid DESC on ties.
         DROP INDEX IF EXISTS memory_time;
+        CREATE TABLE IF NOT EXISTS ticket_pins(
+           note TEXT NOT NULL REFERENCES memory_entries(id) ON DELETE CASCADE,
+           project TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+           key TEXT NOT NULL,identity TEXT NOT NULL,modified TEXT NOT NULL,PRIMARY KEY(note,key)
+        );
         CREATE INDEX IF NOT EXISTS memory_chronological ON memory_entries(observed);
         CREATE INDEX IF NOT EXISTS memory_project ON memory_entries(project,observed DESC);
         CREATE INDEX IF NOT EXISTS memory_todos ON memory_entries(done,project,observed DESC)

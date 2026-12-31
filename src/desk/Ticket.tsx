@@ -1,3 +1,4 @@
+import { Carry } from './Carry'
 import { useEffect, useRef, useState } from 'react'
 import { ChevronRight, Ticket, TrainFront } from 'lucide-react'
 import { Modal } from './Assets'
@@ -36,7 +37,26 @@ function LastStop({ p, a }: { p: Project; a: Actions }) {
   )
 }
 
-export function NextStop({ p, a, now }: { p: Project; a: Actions; now: Date }) {
+export function NextStop({
+  p,
+  a,
+  now,
+  requested,
+  handled,
+}: {
+  requested: boolean
+  handled: () => void
+  p: Project
+  a: Actions
+  now: Date
+}) {
+  const [selected, choose] = useState<string[]>([])
+  useEffect(() => {
+    if (requested) {
+      show(true)
+      handled()
+    }
+  }, [requested, handled])
   const [visible, show] = useState(false)
   const [error, warn] = useState('')
   const field = useRef<HTMLTextAreaElement>(null)
@@ -48,7 +68,8 @@ export function NextStop({ p, a, now }: { p: Project; a: Actions; now: Date }) {
     if (!draft.trim() || busy) return
     warn('')
     try {
-      await save()
+      await save(selected)
+      choose([])
       show(false)
       a.tell('已加入「' + p.name + '」的待办')
     } catch (e) {
@@ -102,6 +123,12 @@ export function NextStop({ p, a, now }: { p: Project; a: Actions; now: Date }) {
           </div>
           <div className="sheet-body">
             <LastStop p={p} a={a} />
+            <Carry
+              project={p.id}
+              selected={selected}
+              set={choose}
+              busy={busy}
+            />
             <label>
               下次从哪里继续？
               <textarea

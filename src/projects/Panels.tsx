@@ -159,6 +159,25 @@ export function Quick({
       action: () => run(p, { type: 'continue' }),
     })
   for (const p of projects)
+    hits.push({
+      key: 'ticket:' + p.id,
+      group: '项目',
+      project: p,
+      match: '下一站 车票 ' + p.name,
+      label: '下一站 · ' + p.name,
+      description: '查看随票资料与待办',
+      icon: FolderGit2,
+      action: async () => {
+        await invoke('select_project', {
+          id: p.id,
+          details: false,
+          board: true,
+          ticket: true,
+        })
+        await current.close()
+      },
+    })
+  for (const p of projects)
     for (const plan of p.plans)
       hits.push({
         key: 'plan:' + p.id + ':' + plan.id,

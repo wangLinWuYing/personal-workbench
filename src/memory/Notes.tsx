@@ -187,18 +187,24 @@ export function useTicketDraft(id: string) {
     setTickets((prev) => ({ ...prev, [id]: text }))
     persist({ project: id, ticket: true, title: '待办', detail: text })
   }
-  async function save() {
+  async function save(keys: string[] = []) {
     if (!draft.trim() || saving) return
     setSaving(true)
     try {
       await tail.current
-      await edit({
-        type: 'note',
-        ticket: true,
-        project: id,
-        title: '待办',
-        detail: draft,
-      })
+      if (keys.length)
+        await invoke('ticket', {
+          project: id,
+          request: { type: 'save', keys, detail: draft },
+        })
+      else
+        await edit({
+          type: 'note',
+          ticket: true,
+          project: id,
+          title: '待办',
+          detail: draft,
+        })
       setTickets((prev) => ({ ...prev, [id]: '' }))
     } finally {
       setSaving(false)

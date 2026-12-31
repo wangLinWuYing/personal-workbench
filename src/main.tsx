@@ -73,6 +73,7 @@ const utilityPages = [
 function App() {
   const [data, setData] = useState<Snapshot>()
   const [page, setPage] = useState<Page>('home')
+  const [ticket, requestTicket] = useState<string>()
   const [memoryDate, setMemoryDate] = useState<string>()
   const [pendingOnly, setPendingOnly] = useState(false)
   const [scope, setScope] = useState<string | null>(null)
@@ -164,6 +165,15 @@ function App() {
         listen<string>('show-project', () => {
           navigate('project')
           void refresh()
+        }),
+        listen<string>('show-ticket', async (e) => {
+          if (document.querySelector('dialog[open]')) {
+            tell('请先关闭当前对话框')
+            return
+          }
+          await refresh()
+          requestTicket(e.payload)
+          navigate('board')
         }),
         listen<string>('show-board', (e) => {
           void prepareLayout(e.payload).catch(() => {})
@@ -533,7 +543,7 @@ function App() {
             <Database size={14} />
             本机存储
           </span>
-          <small>日用版 · 0.11.1</small>
+          <small>日用版 · 0.12.0</small>
         </div>
       </aside>
       <main>
@@ -600,6 +610,8 @@ function App() {
             page === 'board' ||
             (page === 'project' && !p) ? (
             <Dashboard
+              ticket={ticket}
+              handled={() => requestTicket(undefined)}
               p={p}
               projects={space.projects}
               a={actions}
@@ -624,7 +636,7 @@ function App() {
                   ? '拖入窗口即可关联资源'
                   : page === 'privacy'
                     ? '仅使用独立样例数据'
-                    : '个人工作台 · 0.11.1'}
+                    : '个人工作台 · 0.12.0'}
           </span>
         </footer>
       </main>
