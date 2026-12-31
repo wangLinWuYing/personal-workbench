@@ -17,15 +17,12 @@ mkdir "$stage/volume"
 ditto "$app" "$stage/volume/Personal Workbench.app"
 ln -s /Applications "$stage/volume/Applications"
 cat > "$stage/volume/安装说明.txt" <<EOF
-个人工作台 $version · $arch · Mac 本机试用
+素序工作台（Personal Workbench）$version · $arch
 
-1. 在菜单栏退出旧版个人工作台。关闭主窗口后应用仍会运行。
-2. 将 Personal Workbench 拖到 Applications。若已有同名应用，先确认旧版已备份。
-3. 推出磁盘映像，从应用程序文件夹打开。此试用版使用临时签名，未经公证。若 macOS 拒绝打开，请从可信源码在本机构建。
-4. 在「窗口与权限」查看备份和权限。首次升级会备份旧项目库，备份保留 7 天。
-5. 恢复会在下次打开时执行，需重新确认 AI 和服务接管授权。项目源文件与钥匙串密钥均不在备份中。
-
-应用包不含个人项目、账号或工作记录。移除应用本身不会删除本机项目库。
+1. 如果正在运行旧版，先在菜单栏退出。
+2. 将 Personal Workbench 拖入右侧 Applications（应用程序）文件夹。
+3. 首次打开如遇「无法验证开发者」提示：在「应用程序」中右键点击 Personal Workbench → 选择「打开」确认一次，之后即可直接双击启动。
+4. 在「窗口与权限」中随时备份或恢复本机项目库；所有数据只保存在你自己的电脑上，开源永久免费。
 EOF
 name="Personal-Workbench-$version-$arch.dmg"
 hdiutil create -quiet -fs HFS+ -format UDZO -volname "Personal Workbench $version" \

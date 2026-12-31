@@ -7,10 +7,10 @@
     BlinkMacSystemFont,
     'PingFang SC',
     sans-serif;
-  color: #20253c;
-  --muted: #70778d;
-  --line: #e4e6f0;
-  --accent: #554fcf;
+  color: #1b1c1e;
+  --muted: #656970;
+  --line: #e4e0d7;
+  --accent: #2b5b78;
   -webkit-font-smoothing: antialiased;
 }
 body {
@@ -37,7 +37,7 @@ button {
   padding: 8px 13px;
   font-size: 13px;
   white-space: nowrap;
-  border: 1px solid #dddfea;
+  border: 1px solid #dcd7cc;
   background: white;
   border-radius: 9px;
   transition:
@@ -45,13 +45,13 @@ button {
     box-shadow 0.14s;
 }
 button:hover {
-  background: #f1f2fa;
+  background: #f3f0e9;
 }
 button:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
 select:focus-visible {
-  outline: 2px solid #7974ee;
+  outline: 2px solid #2b5b78;
   outline-offset: 2px;
 }
 button:active {
@@ -87,13 +87,13 @@ footer {
   display: grid;
   grid-template-columns: 198px minmax(0, 1fr);
   height: 100vh;
-  background: linear-gradient(120deg, #f8f9fe, #f1f3fb);
+  background: #f7f5f0;
 }
 aside {
   display: flex;
   flex-direction: column;
-  background: linear-gradient(165deg, #ebeeff 0%, #e3e8fa 60%, #d8e0fb 100%);
-  border-right: 1px solid #dcdff0;
+  background: #efece4;
+  border-right: 1px solid #e2ddd3;
   padding: 0 13px;
 }
 .side-drag {
@@ -130,18 +130,18 @@ nav button:hover {
   background: #ffffff75;
 }
 nav .active {
-  background: #ffffffed;
-  color: #514ac5;
-  box-shadow: 0 2px 6px #3237730a;
+  background: #ffffff;
+  color: #2b5b78;
+  box-shadow: 0 1px 4px rgba(27, 28, 30, 0.06);
   font-weight: 600;
 }
 .side-tail {
   margin-top: auto;
-  border-top: 1px solid #cbd3ed;
+  border-top: 1px solid #ddd8cd;
   padding: 18px 9px 24px;
   display: grid;
   gap: 8px;
-  color: #495374;
+  color: #4f545c;
   font-size: 13px;
 }
 .side-tail span,
@@ -244,11 +244,11 @@ kbd {
   color: white;
   padding: 10px 18px;
   border: 0;
-  box-shadow: 0 3px 8px #554fcf26;
+  box-shadow: 0 3px 8px rgba(43, 91, 120, 0.18);
   font-weight: 520;
 }
 .primary:hover {
-  background: #453fc2;
+  background: #214961;
 }
 .danger {
   color: #bb4848;
@@ -300,8 +300,8 @@ footer {
   user-select: text;
 }
 .icon {
-  background: #efedff;
-  color: #6a60db;
+  background: #e7f0f5;
+  color: #2b5b78;
   display: inline-grid;
   place-items: center;
   flex: none;
@@ -329,7 +329,7 @@ footer {
 }
 .link:hover {
   background: transparent;
-  color: #3126af;
+  color: #1d3f54;
 }
 .status {
   gap: 6px;
@@ -394,9 +394,9 @@ footer .status {
   box-shadow: 0 4px 18px #15153320;
 }
 .info {
-  background: #e8ebfc;
+  background: #e8f0f4;
   border-radius: 12px;
-  color: #4b5088;
+  color: #2b4c61;
   padding: 13px 16px;
   line-height: 1.65;
   font-size: 13px;
@@ -443,7 +443,7 @@ em {
   display: flex;
   flex-direction: column;
   padding: 0 20px 16px;
-  background: linear-gradient(155deg, #f2f3ff, #fff);
+  background: #f7f5f0;
 }
 .loading {
   align-items: center;
@@ -485,8 +485,8 @@ textarea {
   height: 48px;
   background: #fff;
   padding: 0 14px;
-  color: #6661bf;
-  border: 1px solid #dfdff2;
+  color: #2b5b78;
+  border: 1px solid #dcd7cc;
   border-radius: 12px;
   margin-bottom: 12px;
 }
@@ -495,7 +495,7 @@ textarea {
   border: 0;
   outline: none;
   font-size: 16px;
-  color: #2d335b;
+  color: #1b1c1e;
   width: 100%;
 }
 .hit {
@@ -508,7 +508,7 @@ textarea {
   font-size: 14px;
 }
 .hit.chosen {
-  background: #e8eaff;
+  background: #e7f0f5;
 }
 .hit small {
   margin-left: auto;

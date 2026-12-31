@@ -262,6 +262,39 @@ fn preview_input(
     record(&app, "main", "已筛选样例资料 · 未发送")?;
     Ok(result)
 }
+fn allow_suite_url(url: &str) -> bool {
+    const ALLOWED: [&str; 4] = [
+        "markwrite://",
+        "calendartodo://",
+        "clipstack://",
+        "activitylogger://",
+    ];
+    ALLOWED.iter().any(|prefix| url.starts_with(prefix)) && !url.contains('\0')
+}
+
+#[tauri::command]
+fn open_suite_url(window: WebviewWindow, url: String) -> Answer<()> {
+    permit(window.label(), "suite")?;
+    if !allow_suite_url(&url) {
+        return Err("仅支持联动素序生态内的本地应用地址".into());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let status = std::process::Command::new("open")
+            .arg(&url)
+            .status()
+            .map_err(error)?;
+        if !status.success() {
+            return Err("未检测到对应的素序应用，可先从官网安装后使用联动".into());
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err("当前系统暂未支持该本地联动协议".into())
+    }
+}
+
 #[tauri::command]
 fn clear_history(window: WebviewWindow, app: AppHandle) -> Answer<()> {
     permit(window.label(), "clear")?;
@@ -288,6 +321,7 @@ fn main() {
             center::center_show,
             center::float_mode,
             preview_input,
+            open_suite_url,
             clear_history,
             workspace::choose_location,
             workspace::save_project,
@@ -436,6 +470,17 @@ fn main() {
             let _ = present(_app, "main");
         }
     });
+}
+
+#[test]
+fn suite_url_allowlist_blocks_arbitrary_schemes() {
+    assert!(allow_suite_url("calendartodo://add?title=hello"));
+    assert!(allow_suite_url("markwrite://open?path=%2Ftmp%2Fa.md"));
+    assert!(allow_suite_url("clipstack://open"));
+    assert!(allow_suite_url("activitylogger://dashboard"));
+    assert!(!allow_suite_url("https://example.com"));
+    assert!(!allow_suite_url("file:///etc/passwd"));
+    assert!(!allow_suite_url("calendartodo://add\0bad"));
 }
 
 #[test]

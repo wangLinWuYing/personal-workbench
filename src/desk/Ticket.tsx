@@ -1,5 +1,6 @@
 import { Carry } from './Carry'
 import { useEffect, useRef, useState } from 'react'
+import { invoke } from '@tauri-apps/api/core'
 import { ChevronRight, Ticket, TrainFront } from 'lucide-react'
 import { Modal } from './Assets'
 import { useMemoryCard } from '../memory/model'
@@ -72,6 +73,20 @@ export function NextStop({
       choose([])
       show(false)
       a.tell('已加入「' + p.name + '」的待办')
+    } catch (e) {
+      warn(String(e))
+    }
+  }
+  async function sendToCalendarTodo() {
+    const text = draft.trim()
+    if (!text || busy) return
+    warn('')
+    try {
+      const title = `[${p.name}] ${text}`
+      await invoke('open_suite_url', {
+        url: `calendartodo://add?title=${encodeURIComponent(title)}`,
+      })
+      a.tell('已发送到 CalendarTodo 待办')
     } catch (e) {
       warn(String(e))
     }
@@ -159,6 +174,14 @@ export function NextStop({
               <small className="grow">
                 {draft ? status + ' · ' : ''}⌘ / Ctrl + Enter
               </small>
+              <button
+                type="button"
+                disabled={busy || !draft.trim()}
+                title="联动素序 CalendarTodo，将此条直接加入系统待办"
+                onClick={() => void sendToCalendarTodo()}
+              >
+                发到日历待办
+              </button>
               <button
                 className="primary"
                 disabled={busy || !draft.trim()}

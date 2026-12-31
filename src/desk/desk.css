@@ -494,12 +494,12 @@ header h1.truncate {
 }
 .media-tile:hover .thumb,
 .media-tile.picked .thumb {
-  outline: 2px solid #8983ee;
+  outline: 2px solid #2b5b78;
   outline-offset: 1px;
 }
 .color-0 {
-  background: linear-gradient(145deg, #efedff, #dfdfff);
-  color: #7566cf;
+  background: linear-gradient(145deg, #e7f0f5, #d5e5ee);
+  color: #2b5b78;
 }
 .color-1 {
   background: linear-gradient(145deg, #e8f1ff, #d6e5fe);
