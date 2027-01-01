@@ -22,11 +22,27 @@ impl Session {
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Request {
-    Start { project: String, task: String },
-    Pause { token: String },
-    Resume { token: String },
-    Record { token: String },
-    Discard { token: String },
+    Start {
+        project: String,
+        task: String,
+    },
+    FromTodo {
+        project: String,
+        note: String,
+        revision: u64,
+    },
+    Pause {
+        token: String,
+    },
+    Resume {
+        token: String,
+    },
+    Record {
+        token: String,
+    },
+    Discard {
+        token: String,
+    },
 }
 
 impl Store {
@@ -52,7 +68,35 @@ impl Store {
     fn change_focus(&self, request: Request, at: u64) -> Answer<()> {
         let tx = self.db.unchecked_transaction().map_err(error)?;
         let current = self.focus()?;
+        let request = if let Request::FromTodo {
+            project,
+            note,
+            revision,
+        } = request
+        {
+            // Never copy a stale title or another project's text into a timer.
+            let task: String = tx
+                .query_row(
+                    "SELECT detail FROM memory_entries
+             WHERE id=? AND project=? AND revision=? AND done=0 AND kind='note' AND title='待办'",
+                    params![note, project, revision],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(error)?
+                .ok_or("待办已变化，请刷新后重试")?;
+            let line = task.split_whitespace().collect::<Vec<_>>().join(" ");
+            let task = if line.chars().count() > 160 {
+                format!("{}…", line.chars().take(159).collect::<String>())
+            } else {
+                line
+            };
+            Request::Start { project, task }
+        } else {
+            request
+        };
         match request {
+            Request::FromTodo { .. } => unreachable!(),
             Request::Start { project, task } => {
                 self.get(&project)?;
                 if current.is_some() {
@@ -267,5 +311,38 @@ mod tests {
         s.remove(&a, 1).unwrap();
         assert!(s.focus().unwrap().is_none());
         assert!(s.change_focus(start(""), 2004).is_err());
+    }
+    #[test]
+    fn task_timer_rechecks_the_note_and_never_marks_it_done() {
+        let dir = Temp::new();
+        let ws = Workspace::new(Some(&dir.0)).unwrap();
+        let p = add(&ws, &dir.0);
+        let s = ws.store().unwrap();
+        s.edit_memory(super::Edit::Note {
+            project: p.clone(),
+            title: "待办".into(),
+            detail: "多行\n".to_owned() + &"正".repeat(220),
+            ticket: false,
+        })
+        .unwrap();
+        let note: String =
+            s.db.query_row(
+                "SELECT id FROM memory_entries WHERE title='待办'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let start = |project: String, revision: u64| FromTodo {
+            project,
+            revision,
+            note: note.clone(),
+        };
+        assert!(s.change_focus(start("other".into(), 1), 0).is_err());
+        assert!(s.change_focus(start(p.clone(), 2), 0).is_err());
+        s.change_focus(start(p.clone(), 1), 0).unwrap();
+        let timer = s.focus().unwrap().unwrap();
+        assert_eq!(timer.task.chars().count(), 160);
+        assert!(timer.task.starts_with("多行 正") && timer.task.ends_with('…'));
+        assert_eq!(s.card(Some(&p), true).unwrap().pending, 1);
     }
 }

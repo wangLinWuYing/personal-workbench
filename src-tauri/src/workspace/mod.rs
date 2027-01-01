@@ -86,25 +86,38 @@ impl Workspace {
             _ => Ok(None),
         }
     }
+    #[cfg(any(target_os = "macos", test))]
     pub fn active_project_id(&self) -> Option<String> {
         self.store().ok()?.overview(false).ok()?.active
     }
+    #[cfg(any(target_os = "macos", test))]
     pub fn select_matching_project(
         &self,
         id: Option<&str>,
         name: Option<&str>,
-    ) -> Option<(String, String, String, usize)> {
+    ) -> Option<(String, String, usize)> {
         let mut store = self.store().ok()?;
-        let found = store.projects.iter().find(|p| {
-            id.is_some_and(|target| p.id == target)
-                || name.is_some_and(|target| p.config.name.trim() == target.trim())
-        })?;
+        // An explicit ID is authoritative. Names are a fallback only for
+        // name-only routes, and must be unique across the project library.
+        let found = if let Some(key) = id {
+            store.projects.iter().find(|p| p.id == key)?
+        } else {
+            let name = name?.trim();
+            let mut matches = store
+                .projects
+                .iter()
+                .filter(|p| p.config.name.trim() == name);
+            let hit = matches.next()?;
+            if matches.next().is_some() {
+                return None;
+            }
+            hit
+        };
         let pid = found.id.clone();
         let pname = found.config.name.clone();
-        let rpath = found.config.root.clone();
         let count = store.projects.len();
         store.select(&pid).ok()?;
-        Some((pid, pname, rpath, count))
+        Some((pid, pname, count))
     }
 }
 
@@ -223,14 +236,10 @@ pub fn select_project(
         let mut store = state.store()?;
         store.ensure_current(window.label(), &id, require_current.unwrap_or(false))?;
         store.select(&id)?;
-        let activated = store.get(&id).ok().map(|p| {
-            (
-                p.id.clone(),
-                p.config.name.clone(),
-                p.config.root.clone(),
-                store.projects.len(),
-            )
-        });
+        let activated = store
+            .get(&id)
+            .ok()
+            .map(|p| (p.id.clone(), p.config.name.clone(), store.projects.len()));
         let previous = if window.label() == "main" {
             store.previous()?
         } else {
@@ -238,8 +247,8 @@ pub fn select_project(
         };
         (previous, activated)
     };
-    if let Some((pid, pname, rpath, count)) = activated {
-        crate::suite::notify_project_activated(&app, &pid, &pname, &rpath, count);
+    if let Some((pid, pname, count)) = activated {
+        crate::suite::notify_project_activated(&app, &pid, &pname, count);
     }
     memory::check(&app, Some(&id));
     if window.label() == "main" {
@@ -312,18 +321,14 @@ pub fn launch_project(
             store.ensure_current(&source, &id, true)?;
         }
         let start = store.begin(&id, revision, &source, action)?;
-        let activated = store.get(&id).ok().map(|p| {
-            (
-                p.id.clone(),
-                p.config.name.clone(),
-                p.config.root.clone(),
-                store.projects.len(),
-            )
-        });
+        let activated = store
+            .get(&id)
+            .ok()
+            .map(|p| (p.id.clone(), p.config.name.clone(), store.projects.len()));
         (start, activated)
     };
-    if let Some((pid, pname, rpath, count)) = activated {
-        crate::suite::notify_project_activated(&app, &pid, &pname, &rpath, count);
+    if let Some((pid, pname, count)) = activated {
+        crate::suite::notify_project_activated(&app, &pid, &pname, count);
     }
     memory::check(&app, Some(&id));
     notify(&app);

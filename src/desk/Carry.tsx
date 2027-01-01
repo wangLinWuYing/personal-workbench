@@ -18,18 +18,20 @@ type Bundle = {
   messages: string[]
 }
 export function Carry({
+  initial,
   project,
   selected,
   set,
   busy,
 }: {
+  initial?: string
   project: string
   selected: string[]
   set: (x: string[]) => void
   busy: boolean
 }) {
   const [data, setData] = useState<Bundle>()
-  const [note, browse] = useState<string | null>(null)
+  const [note, browse] = useState<string | null>(initial ?? null)
   function turn(next: string) {
     stage(false)
     report('')

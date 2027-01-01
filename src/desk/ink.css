@@ -1,0 +1,126 @@
+/* Both explicit ink and the system appearance use the same contrast rules. */
+:root[data-ink] .shell {
+  --ink: #e7efec;
+  --accent: #98d4c4;
+  --line: #36423f;
+  --muted: #a7b7b3;
+  color: var(--ink);
+  background: #131919;
+}
+:root[data-ink] .shell aside {
+  background: #182120;
+  border-color: var(--line);
+}
+:root[data-ink]
+  .shell
+  :is(
+    .group-heading,
+    .side-tail,
+    .side-tail small,
+    .hint,
+    footer,
+    small,
+    .recent-time,
+    .empty-note
+  ) {
+  color: var(--muted);
+}
+:root[data-ink]
+  .shell
+  :is(nav, .week, .desk-grid, .desk-scope, .group-heading)
+  button {
+  background: transparent;
+  color: #dbe7e3;
+  border-color: var(--line);
+}
+:root[data-ink] .shell :is(nav, .week, .desk-grid, .desk-scope) button:hover,
+:root[data-ink] .shell nav button.active,
+:root[data-ink] .shell .scope-projects [aria-current='true'],
+:root[data-ink] .shell .week button:is(.today, [aria-pressed='true']) {
+  background: #2b413c;
+  color: #b4e9da;
+}
+:root[data-ink]
+  .shell
+  :is(
+    .card,
+    .week,
+    .journey,
+    .desk-dialog[open],
+    .sheet-actions,
+    .segmented,
+    .focus-dialog[open]
+  ) {
+  background: #1e2726;
+  color: var(--ink);
+  border-color: var(--line);
+}
+:root[data-ink]
+  .shell
+  :is(.compact-project, .memory-entry, .sheet-title, .row, .card .between) {
+  border-color: var(--line);
+}
+:root[data-ink]
+  .shell
+  :is(.desk-dialog, .week, .card, .desk-scope)
+  :is(
+    .link,
+    .browse-week,
+    .todo-tab,
+    .today .bars,
+    .focus-trigger,
+    .minute-dial
+  ) {
+  color: var(--accent);
+}
+:root[data-ink] .shell .week .bars {
+  color: #92b6ae;
+}
+:root[data-ink]
+  .shell
+  :is(.plan-compose, .desk-dialog, .sheet-actions, .desk-grid)
+  button.primary {
+  background: #2a685c;
+  color: white;
+}
+:root[data-ink] .shell .landscape .journey-copy small {
+  color: var(--subtitle);
+}
+:root[data-ink] .shell .landscape .journey-copy .primary {
+  background: var(--cta);
+  color: white;
+}
+:root[data-ink] .shell .stars .journey-copy .primary {
+  color: #1e284e;
+}
+:root[data-ink]
+  .shell
+  .landscape:not(.stars)
+  .journey-copy
+  :is(.glass, .journey-title button) {
+  background: #ffffffa8;
+  color: var(--title);
+  border-color: #ffffff75;
+}
+:root[data-ink] .shell .day-plan small {
+  color: var(--quiet);
+}
+:root[data-ink] .shell .day-plan .today .plan-source small {
+  color: var(--warm);
+}
+:root[data-ink] .shell .ticket .pass {
+  color: #233835;
+}
+:root[data-ink]
+  .shell
+  .ticket
+  :is(.carry p, .carry small, .carry label, .last-stop span) {
+  color: var(--ink);
+}
+:root[data-ink] .shell .ticket .reconnect {
+  background: #203d39;
+  color: #bbe1d6;
+}
+:root[data-ink] .shell .ticket .reconnect span {
+  color: #bbe1d6;
+}

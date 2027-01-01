@@ -22,6 +22,7 @@ type Counts = {
   projects: number
   notes: number
   pending: number
+  scheduled: number
   reports: number
   drafts: number
   focus: boolean
@@ -43,6 +44,7 @@ function Differences({ comparison: c }: { comparison: Comparison }) {
             <th>项目</th>
             <th>手动记录</th>
             <th>未完成待办</th>
+            <th>已安排</th>
             <th>报告</th>
           </tr>
         </thead>
@@ -58,12 +60,13 @@ function Differences({ comparison: c }: { comparison: Comparison }) {
               <td>{v.projects}</td>
               <td>{v.notes}</td>
               <td>{v.pending}</td>
+              <td>{v.scheduled}</td>
               <td>{v.reports}</td>
             </tr>
           ))}
         </tbody>
       </table>
-      <small>手动记录含待办。数量相同的内容也可能不同。</small>
+      <small>已安排计入未完成待办，待办计入手动记录。数量相同的内容也可能不同。</small>
       {c.removed > 0 && (
         <p className="backup-loss">
           将移除 {c.removed} 个项目配置，包括

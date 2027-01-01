@@ -320,6 +320,9 @@ fn main() {
             workspace::memory::memory_view,
             workspace::memory::memory_edit,
             workspace::memory::focus::focus_session,
+            workspace::memory::planner::day_plan,
+            workspace::memory::planner::day_recap,
+            workspace::memory::planner::arrange,
             workspace::memory::memory_check,
             workspace::launch_project
         ])

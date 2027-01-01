@@ -125,7 +125,9 @@ export type Commands = {
   show: (target: WindowTarget) => Promise<void>
   refresh: () => Promise<void>
 }
+export type TicketRequest = { project: string; note?: string }
 export type Actions = Commands & {
+  openTicket: (p: Project, note: string) => Promise<void>
   navigate: (page: Page) => void
   reports: (project: string | null) => void
   memory: (project: string | null, pending?: boolean, date?: string) => void

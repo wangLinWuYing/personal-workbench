@@ -967,3 +967,24 @@ fn renamed_follow_project_keeps_its_method_but_recreated_root_inherits_no_receip
             .unwrap();
     assert_eq!(owners, vec![b]);
 }
+
+#[test]
+fn inbound_project_selection_never_guesses_a_duplicate_name_or_ignores_an_id() {
+    let ws = Workspace::new(None).unwrap();
+    selected(&mut ws.store().unwrap());
+    let a = ws.store().unwrap().save(None, 0, draft(), false).unwrap();
+    let mut second = draft();
+    second.root = "/example/other".into();
+    let b = ws.store().unwrap().save(None, 0, second, false).unwrap();
+    assert!(ws.select_matching_project(None, Some("开发")).is_none());
+    assert!(ws
+        .select_matching_project(Some("deleted"), Some("开发"))
+        .is_none());
+    assert_eq!(ws.active_project_id(), Some(b));
+    assert_eq!(
+        ws.select_matching_project(Some(&a), Some("开发"))
+            .unwrap()
+            .0,
+        a
+    );
+}

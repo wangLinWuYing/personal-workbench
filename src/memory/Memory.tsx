@@ -37,7 +37,7 @@ const icons = {
   action: Rocket,
   note: NotebookPen,
 }
-function useRecord({ projects, a }: Props) {
+export function useRecord({ projects, a }: Props) {
   const [row, open] = useState<Entry>()
   const [toggle, setToggle] = useState(false)
   const [checking, setChecking] = useState(false)

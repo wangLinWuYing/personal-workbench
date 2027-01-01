@@ -5,6 +5,11 @@ import WebKit
 
 let args = CommandLine.arguments
 let scenes = [
+    "arrange": "mist",
+    "ink": "stars",
+    "compact": "lake",
+    "plan": "mist",
+    "handover": "mist",
     "art": "lake",
     "denied": "glow",
     "draft": "stars",
@@ -18,6 +23,7 @@ let scenes = [
     "packed": "lake",
     "place": "mist",
     "proof": "lake",
+    "recap": "lake",
     "reconnect": "lake",
     "restore": "mist",
     "small": "stars",
@@ -37,7 +43,7 @@ guard args.count >= 2, let scene = scenes[args[1]] else {
     exit(2)
 }
 let test = args[1]
-let small = ["draft", "memory", "small", "suite", "focus", "timer", "restore"].contains(test)
+let small = ["compact", "draft", "memory", "small", "suite", "focus", "timer", "restore"].contains(test)
 let frame = NSRect(x: 0, y: 0, width: small ? 880 : 1170, height: small ? 640 : 845)
 let app = NSApplication.shared
 app.setActivationPolicy(.prohibited)

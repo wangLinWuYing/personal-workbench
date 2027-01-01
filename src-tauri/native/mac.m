@@ -15,18 +15,16 @@ bool wb_open_suite(const char *url) {
     }
 }
 
-void wb_post_project_activated(const char *project_id, const char *project_name, const char *root_path) {
+void wb_post_project_activated(const char *project_id, const char *project_name) {
     @autoreleasepool {
         NSString *pid = project_id ? [NSString stringWithUTF8String:project_id] : @"";
         NSString *pname = project_name ? [NSString stringWithUTF8String:project_name] : @"";
-        NSString *rpath = root_path ? [NSString stringWithUTF8String:root_path] : @"";
         if (!pname.length) {
             return;
         }
         NSDictionary *info = @{
             @"projectId" : pid,
             @"projectName" : pname,
-            @"rootPath" : rpath,
             @"source" : @"PersonalWorkbench"
         };
         [NSDistributedNotificationCenter.defaultCenter

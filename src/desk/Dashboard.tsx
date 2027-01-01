@@ -1,3 +1,4 @@
+import { DayPlan } from './DayPlan'
 import { Journey } from './Journey'
 import { MemoryCard } from '../memory/Memory'
 import { useEffect, useState } from 'react'
@@ -342,7 +343,7 @@ function Application({
 }
 
 type Props = {
-  ticket?: string
+  ticket?: import('../projects/model').TicketRequest
   handled: () => void
   folioTick?: number
   p?: Project
@@ -586,6 +587,7 @@ export function Dashboard({
         scope={project}
         showWeek={layout.tiles.some((t) => t.kind === 'memory')}
       />
+      {p && <DayPlan active={p} projects={projects} scope={project} a={a} />}
       <div className="desk-scope">
         {project ? (
           <>

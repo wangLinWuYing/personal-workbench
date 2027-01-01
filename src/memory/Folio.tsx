@@ -1,3 +1,4 @@
+import { copyText } from './copy'
 import { useEffect, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
@@ -125,16 +126,7 @@ export default function Folio({ date, projects, a, close }: Props) {
     (includeSuiteDigest && suiteDigest ? `\n\n素序本周节奏：${suiteDigest}` : '')
   const tooLong = body.length > 6000
   async function copyChatText() {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(chatBody)
-    } else {
-      const ta = document.createElement('textarea')
-      ta.value = chatBody
-      document.body.appendChild(ta)
-      ta.select()
-      document.execCommand('copy')
-      ta.remove()
-    }
+    await copyText(chatBody, document.querySelector<HTMLElement>('dialog.folio[open]') ?? document.body)
     say('已复制群聊纯文本，可直接粘贴到微信 / 企微 / 飞书')
   }
   async function saveHtml() {

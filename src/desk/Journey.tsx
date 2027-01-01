@@ -35,7 +35,7 @@ export function Journey({
   scope: string | null
   choose: () => void
   showWeek: boolean
-  ticket?: string
+  ticket?: import('../projects/model').TicketRequest
   handled: () => void
   folioTick?: number
 }) {
@@ -105,7 +105,8 @@ export function Journey({
         </div>
         {p && (
           <NextStop
-            requested={ticket === p.id}
+            requested={ticket?.project === p.id}
+            requestedNote={ticket?.project === p.id ? ticket.note : undefined}
             handled={handled}
             key={p.id}
             p={p}

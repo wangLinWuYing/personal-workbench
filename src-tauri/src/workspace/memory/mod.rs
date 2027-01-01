@@ -1,5 +1,6 @@
 pub mod drafts;
 pub mod focus;
+pub mod planner;
 mod scan;
 #[cfg(test)]
 mod tests;
@@ -75,6 +76,7 @@ pub(super) fn init(db: &Connection) -> Answer<()> {
         db.execute_batch("ALTER TABLE local_drafts ADD COLUMN pins TEXT NOT NULL DEFAULT '[]'")
             .map_err(error)?;
     }
+    planner::init(db)?;
     expire(db, now())?;
     Ok(())
 }

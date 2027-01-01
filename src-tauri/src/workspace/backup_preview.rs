@@ -10,6 +10,7 @@ pub struct Counts {
     pub(super) projects: usize,
     pub(super) notes: usize,
     pub(super) pending: usize,
+    pub(super) scheduled: usize,
     pub(super) reports: usize,
     pub(super) drafts: usize,
     pub(super) focus: bool,
@@ -22,8 +23,10 @@ impl Counts {
          (SELECT count(*) FROM memory_entries WHERE kind='note' AND title='待办' AND done=0 AND project IS NOT NULL),
          (SELECT count(*) FROM reports),
          (SELECT count(*) FROM local_drafts),
-         EXISTS(SELECT 1 FROM focus_session)",[],|r| Ok(Self{
-             projects:store.projects.len(),notes:r.get(0)?,pending:r.get(1)?,reports:r.get(2)?,drafts:r.get(3)?,focus:r.get(4)?
+         EXISTS(SELECT 1 FROM focus_session),
+         (SELECT count(*) FROM day_plan d JOIN memory_entries e ON e.id=d.note
+          WHERE e.project IS NOT NULL AND e.done=0 AND d.position IS NOT NULL)",[],|r| Ok(Self{
+             projects:store.projects.len(),notes:r.get(0)?,pending:r.get(1)?,reports:r.get(2)?,drafts:r.get(3)?,focus:r.get(4)?,scheduled:r.get(5)?
          })).map_err(error)
     }
     pub(super) fn recheck(&self, store: &Store) -> Answer<()> {

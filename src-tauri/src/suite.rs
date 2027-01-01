@@ -1,4 +1,6 @@
-use crate::{notify, permit, present, workspace::Workspace, Answer};
+#[cfg(target_os = "macos")]
+use crate::{notify, present, workspace::Workspace};
+use crate::{permit, Answer};
 use serde::{Deserialize, Serialize};
 use std::{
     path::Path,
@@ -6,6 +8,7 @@ use std::{
 };
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
+#[cfg(any(target_os = "macos", test))]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum InboundRoute {
     Home,
@@ -19,6 +22,10 @@ pub(crate) enum InboundRoute {
     },
 }
 
+#[cfg(not(target_os = "macos"))]
+pub(crate) type ResolvedRoute = ();
+
+#[cfg(target_os = "macos")]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub(crate) enum ResolvedRoute {
@@ -31,12 +38,18 @@ pub(crate) enum ResolvedRoute {
 #[derive(Default)]
 pub(crate) struct PendingSuiteRoute(Mutex<(bool, Option<ResolvedRoute>)>);
 
+#[cfg(any(target_os = "macos", test))]
 pub(crate) fn parse_inbound_url(raw: &str) -> Option<InboundRoute> {
     if raw.len() > 4096 || !raw.bytes().all(|b| b.is_ascii_graphic()) || raw.contains('#') {
         return None;
     }
     let parsed = url::Url::parse(raw).ok()?;
-    if parsed.scheme() != "suworkbench" || !matches!(parsed.path(), "" | "/") {
+    if parsed.scheme() != "suworkbench"
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.port().is_some()
+        || !matches!(parsed.path(), "" | "/")
+    {
         return None;
     }
     let action = parsed.host_str()?.to_ascii_lowercase();
@@ -76,6 +89,12 @@ pub(crate) fn parse_inbound_url(raw: &str) -> Option<InboundRoute> {
     }
 }
 
+fn isolated() -> bool {
+    std::env::var_os("WORKBENCH_TEST_DIR").is_some()
+        || std::env::var_os("WORKBENCH_M0_EPHEMERAL").is_some()
+}
+
+#[cfg(target_os = "macos")]
 pub(crate) fn handle_inbound_urls(app: &AppHandle, urls: &[url::Url]) {
     for url in urls {
         let Some(route) = parse_inbound_url(url.as_str()) else {
@@ -87,10 +106,10 @@ pub(crate) fn handle_inbound_urls(app: &AppHandle, urls: &[url::Url]) {
             InboundRoute::Project { id, name } => {
                 let ws = app.state::<Workspace>();
                 let target = ws.select_matching_project(id.as_deref(), name.as_deref());
-                if let Some((pid, pname, rpath, count)) = target {
+                if let Some((pid, pname, count)) = target {
                     crate::workspace::memory::check(app, Some(&pid));
                     notify(app);
-                    notify_project_activated(app, &pid, &pname, &rpath, count);
+                    notify_project_activated(app, &pid, &pname, count);
                     Some(ResolvedRoute::Project { id: pid })
                 } else {
                     Some(ResolvedRoute::Home)
@@ -98,14 +117,12 @@ pub(crate) fn handle_inbound_urls(app: &AppHandle, urls: &[url::Url]) {
             }
             InboundRoute::Ticket { id } => {
                 let ws = app.state::<Workspace>();
-                if let Some((pid, pname, rpath, count)) =
-                    ws.select_matching_project(id.as_deref(), None)
-                {
+                if let Some((pid, pname, count)) = ws.select_matching_project(id.as_deref(), None) {
                     crate::workspace::memory::check(app, Some(&pid));
                     notify(app);
-                    notify_project_activated(app, &pid, &pname, &rpath, count);
+                    notify_project_activated(app, &pid, &pname, count);
                     Some(ResolvedRoute::Ticket { id: pid })
-                } else if let Some(active_id) = ws.active_project_id() {
+                } else if let Some(active_id) = ws.active_project_id().filter(|_| id.is_none()) {
                     Some(ResolvedRoute::Ticket { id: active_id })
                 } else {
                     Some(ResolvedRoute::Home)
@@ -160,6 +177,9 @@ pub(crate) fn set_suite_appearance(
         _ => return Err("不支持的外观模式".into()),
     };
     let _ = app.emit("suite-appearance-changed", normalized);
+    if isolated() {
+        return Ok(());
+    }
     #[cfg(all(target_os = "macos", not(test)))]
     {
         use std::ffi::{c_char, CString};
@@ -193,6 +213,9 @@ extern "C" fn on_suite_appearance_changed(raw: *const std::ffi::c_char) {
 }
 
 pub(crate) fn start_appearance_observer(app: AppHandle) {
+    if isolated() {
+        return;
+    }
     let _ = APPEARANCE_APP.set(app);
     #[cfg(all(target_os = "macos", not(test)))]
     {
@@ -256,9 +279,11 @@ pub(crate) fn notify_project_activated(
     app: &AppHandle,
     project_id: &str,
     project_name: &str,
-    root_path: &str,
     project_count: usize,
 ) {
+    if isolated() {
+        return;
+    }
     let clean_name = project_name.trim();
     if clean_name.is_empty() {
         return;
@@ -270,25 +295,17 @@ pub(crate) fn notify_project_activated(
     {
         use std::ffi::{c_char, CString};
         extern "C" {
-            fn wb_post_project_activated(
-                project_id: *const c_char,
-                project_name: *const c_char,
-                root_path: *const c_char,
-            );
+            fn wb_post_project_activated(project_id: *const c_char, project_name: *const c_char);
         }
-        if let (Ok(pid), Ok(pname), Ok(rpath)) = (
-            CString::new(project_id),
-            CString::new(clean_name),
-            CString::new(root_path),
-        ) {
+        if let (Ok(pid), Ok(pname)) = (CString::new(project_id), CString::new(clean_name)) {
             unsafe {
-                wb_post_project_activated(pid.as_ptr(), pname.as_ptr(), rpath.as_ptr());
+                wb_post_project_activated(pid.as_ptr(), pname.as_ptr());
             }
         }
     }
     #[cfg(not(all(target_os = "macos", not(test))))]
     {
-        let _ = (project_id, root_path);
+        let _ = project_id;
     }
 }
 
@@ -372,6 +389,9 @@ fn read_json_file<T: for<'de> Deserialize<'de>>(path: &Path) -> Option<T> {
 #[tauri::command]
 pub(crate) fn read_suite_digest(window: WebviewWindow) -> Answer<SuiteDigest> {
     permit(window.label(), "suite")?;
+    if isolated() {
+        return Ok(SuiteDigest::default());
+    }
     let Ok(base) = window.app_handle().path().data_dir() else {
         return Ok(SuiteDigest::default());
     };
@@ -431,6 +451,9 @@ fn allows(raw: &str) -> bool {
 #[tauri::command]
 pub(crate) fn open_suite_url(window: WebviewWindow, url: String) -> Answer<()> {
     permit(window.label(), "suite")?;
+    if isolated() {
+        return Err("隔离运行期间已停用外部联动".into());
+    }
     if !allows(&url) {
         return Err("请检查联动内容和长度，未发送请求".into());
     }
@@ -574,6 +597,8 @@ mod tests {
         assert!(parse_inbound_url("suworkbench://home?x=1").is_none());
         assert!(parse_inbound_url("suworkbench://home#frag").is_none());
         assert!(parse_inbound_url("suworkbench://project/extra?name=a").is_none());
+        assert!(parse_inbound_url("suworkbench://someone@home").is_none());
+        assert!(parse_inbound_url("suworkbench://home:8888").is_none());
         assert!(parse_inbound_url("https://example.com").is_none());
     }
 }

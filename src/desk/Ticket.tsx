@@ -43,8 +43,10 @@ export function NextStop({
   a,
   now,
   requested,
+  requestedNote,
   handled,
 }: {
+  requestedNote?: string
   requested: boolean
   handled: () => void
   p: Project
@@ -53,10 +55,12 @@ export function NextStop({
 }) {
   useEffect(() => {
     if (requested) {
+      selectNote(requestedNote)
       show(true)
       handled()
     }
-  }, [requested, handled])
+  }, [requested, requestedNote, handled])
+  const [note, selectNote] = useState<string>()
   const [visible, show] = useState(false)
   const [sending, send] = useState(false)
   const [error, warn] = useState('')
@@ -102,6 +106,7 @@ export function NextStop({
         title="查看本项目待办，给下次留一句话"
         onClick={() => {
           warn('')
+          selectNote(undefined)
           show(true)
         }}
       >
@@ -146,7 +151,8 @@ export function NextStop({
           <div className="sheet-body">
             <LastStop p={p} a={a} />
             <Carry
-              key={p.id}
+              initial={note}
+              key={p.id + (note ?? '')}
               project={p.id}
               selected={selected}
               set={choose}

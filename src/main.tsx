@@ -27,6 +27,7 @@ import { Quick, Widget } from './projects/Panels'
 import {
   api,
   type Actions,
+  type TicketRequest,
   type EditorRequest,
   type Files,
   type Overview,
@@ -52,6 +53,7 @@ import { MemoryPage } from './memory/Memory'
 import './memory/memory.css'
 import './reports/reports.css'
 import './desk/journey.css'
+import './desk/ink.css'
 
 const Editor = lazy(() =>
   import('./projects/Editor').then((m) => ({ default: m.Editor })),
@@ -77,12 +79,19 @@ type SuiteRoute =
   | { kind: 'project'; id: string }
   | { kind: 'ticket'; id: string }
 
+const darkSystem = window.matchMedia('(prefers-color-scheme: dark)')
+function syncInk() {
+  const theme = document.documentElement.dataset.theme
+  document.documentElement.toggleAttribute('data-ink', theme === 'dark' || (!theme && darkSystem.matches))
+}
+darkSystem.addEventListener('change', syncInk)
 function applyThemeDom(mode: string) {
   if (mode === 'light' || mode === 'dark') {
     document.documentElement.dataset.theme = mode
   } else {
     delete document.documentElement.dataset.theme
   }
+  syncInk()
   try {
     localStorage.setItem('su.theme', mode === 'light' || mode === 'dark' ? mode : 'system')
   } catch {}
@@ -102,7 +111,7 @@ function App() {
       return false
     }
   })
-  const [ticket, requestTicket] = useState<string>()
+  const [ticket, requestTicket] = useState<TicketRequest>()
   const [folioTick, setFolioTick] = useState(0)
   const [memoryDate, setMemoryDate] = useState<string>()
   const [pendingOnly, setPendingOnly] = useState(false)
@@ -216,7 +225,7 @@ function App() {
           return
         }
         await refresh()
-        requestTicket(route.id)
+        requestTicket({ project: route.id })
         navigate('board')
       }
     }
@@ -250,7 +259,7 @@ function App() {
             return
           }
           await refresh()
-          requestTicket(e.payload)
+          requestTicket({ project: e.payload })
           navigate('board')
         }),
         listen<string>('show-board', (e) => {
@@ -381,7 +390,7 @@ function App() {
   const space = data.workspace as Overview<Project>
   const p =
     space.projects.find((item) => item.id === space.active) ?? space.projects[0]
-  async function switchProject(item: Summary, target: 'board' | 'project') {
+  async function switchProject(item: Summary, target: 'board' | 'project', note?: string) {
     const ticket = ++selection.current
     if (target === 'board') void prepareLayout(item.id).catch(() => {})
     try {
@@ -400,6 +409,7 @@ function App() {
             }
           : prev,
       )
+      if (note) requestTicket({ project: item.id, note })
       currentPage.current = target
       setPage(target)
       setToast('')
@@ -439,6 +449,7 @@ function App() {
       setScope(project)
       navigate('library')
     },
+    openTicket: (item, note) => switchProject(item, 'board', note),
     board: (item) => switchProject(item, 'board'),
     switchTo: (item) => switchProject(item, 'project'),
     async save(item, config) {
@@ -633,7 +644,7 @@ function App() {
             <Database size={14} />
             本机存储
           </span>
-          <small>日用版 · 0.16.1</small>
+          <small>日用版 · 0.17.0</small>
         </div>
       </aside>
       <main>
@@ -728,7 +739,7 @@ function App() {
                   ? '拖入窗口即可关联资源'
                   : page === 'privacy'
                     ? '仅使用独立样例数据'
-                    : '素序工作台 · 0.16.1'}
+                    : '素序工作台 · 0.17.0'}
           </span>
         </footer>
       </main>

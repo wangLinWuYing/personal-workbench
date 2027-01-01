@@ -456,6 +456,74 @@ mod tests {
     }
 
     #[test]
+    fn restore_v7_before_and_after_planning_and_recheck_pending_counts() {
+        let dir = Temp::new();
+        let (store, vault) = sample(&dir.0);
+        store
+            .db
+            .execute_batch(
+                "DROP TRIGGER day_completed; DROP TRIGGER day_archived; DROP TABLE day_plan;",
+            )
+            .unwrap();
+        let legacy = vault.snapshot(&store.db, "manual").unwrap();
+        drop(store);
+        let (store, vault) = open(&dir.0).unwrap();
+        let before = Counts::read(&store).unwrap();
+        assert_eq!((before.pending, before.scheduled), (1, 0));
+        store
+            .db
+            .execute(
+                "INSERT INTO day_plan(note,position,planned) VALUES('n',-1,55)",
+                [],
+            )
+            .unwrap();
+        assert!(before.recheck(&store).is_err());
+        let planned = vault.snapshot(&store.db, "manual").unwrap();
+        assert_eq!(
+            Counts::read(&vault.candidate(&planned).unwrap())
+                .unwrap()
+                .scheduled,
+            1
+        );
+        vault.schedule(&store, &legacy).unwrap();
+        drop(store);
+        let (store, vault) = open(&dir.0).unwrap();
+        assert_eq!(Counts::read(&store).unwrap().scheduled, 0);
+        assert_eq!(count(&store.db, "day_plan"), 0);
+        vault.schedule(&store, &planned).unwrap();
+        drop(store);
+        let (store, _) = open(&dir.0).unwrap();
+        let counts = Counts::read(&store).unwrap();
+        assert_eq!(
+            (
+                counts.pending,
+                counts.scheduled,
+                counts.drafts,
+                counts.focus
+            ),
+            (1, 1, 0, false)
+        );
+        store
+            .db
+            .execute(
+                "UPDATE memory_entries SET done=1, edited=88 WHERE id='n'",
+                [],
+            )
+            .unwrap();
+        assert_eq!(Counts::read(&store).unwrap().scheduled, 0);
+        let restored: (i64, i64, i64) = store
+            .db
+            .query_row(
+                "SELECT position,planned,completed FROM day_plan WHERE note='n'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(restored, (-1, 55, 88));
+        check(&store.db).unwrap();
+    }
+
+    #[test]
     fn comparison_checks_real_restore_without_mutating_or_exposing_drafts() {
         use crate::workspace::backup_preview::Comparison;
         let dir = Temp::new();

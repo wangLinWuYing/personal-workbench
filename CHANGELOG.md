@@ -2,6 +2,13 @@
 
 All notable changes to Personal Workbench are documented in this file.
 
+## [0.17.0] - 2027-01-01
+
+- Added a collapsible day planner with per-project filtering, task search, cross-day carryover, exact ticket navigation and focus timers.
+- Added editable local end-of-day recaps across all matching pages. Copying is explicit.
+- Included scheduled counts in backup comparisons. Existing v7 libraries gain optional planning metadata without guessing historical completion dates.
+- Improved dark contrast and compact layouts. Removed root paths from project notifications and prevented ambiguous deep links from selecting the wrong project.
+
 ## [0.16.1] - 2027-01-01
 ### Added
 - **Inbound `suworkbench://` Deep-Link Scheme**: Registered in `Info.plist` with strict allow-list validation and cold-launch buffering (`suworkbench://home`, `project?id=&name=`, `ticket?id=`, `folio`) — zero new Rust crates.

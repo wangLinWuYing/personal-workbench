@@ -70,6 +70,27 @@ if (TEST === 'empty') {
   space = { active: null, projects: [] }
   entries.length = files.length = 0
 }
+let tasks = [
+  '校对旅行手册里的站点名称',
+  '确认橱窗贴纸的打样尺寸',
+  '完成跨项目切换测试',
+  '和印厂核对用纸',
+  '整理湖畔插画的分层文件',
+  '交付深色版图标',
+].map((detail, i) => ({
+  entry: {
+    ...entries[0],
+    project: ids[i % 3],
+    id: 'plan-' + i,
+    detail,
+    revision: 1,
+    done: i === 5,
+  },
+  position: i < 3 ? null : i,
+  planned: i === 3 ? ts - 90000 : ts,
+  completed: i === 5 ? ts : null,
+  pins: i === 4 ? 2 : 0,
+}))
 let seq = 0,
   calls = []
 window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
@@ -82,7 +103,92 @@ window.__TAURI_INTERNALS__ = {
   invoke: async (cmd, args = {}) => {
     calls.push([cmd, args])
     switch (cmd) {
+      case 'consume_suite_route':
+        return null
+      case 'read_suite_digest':
+        return {}
+      case 'day_recap': {
+        const q = args.query
+        return tasks
+          .filter(
+            (t) =>
+              (!q.project || t.entry.project === q.project) &&
+              t.entry.detail.includes(q.search) &&
+              t.position != null,
+          )
+          .map((t) => ({
+            project: projects.find((p) => p.id === t.entry.project).name,
+            detail: t.entry.detail,
+            done: t.entry.done,
+          }))
+      }
+      case 'day_plan': {
+        const q = args.query
+        const filtered = tasks.filter(
+          (x) =>
+            (!q.project || q.project === x.entry.project) &&
+            x.entry.detail.includes(q.search),
+        )
+        const lane = (items) => ({ items, total: items.length, offset: 0 })
+        return {
+          inbox: lane(
+            filtered.filter((x) => x.position == null && !x.entry.done),
+          ),
+          today: lane(
+            filtered
+              .filter((x) => x.position != null && !x.entry.done)
+              .sort((a, b) => a.position - b.position),
+          ),
+          finished: lane(filtered.filter((x) => x.entry.done)),
+        }
+      }
+      case 'arrange': {
+        const c = args.change
+        if (c.type === 'add') {
+          if (
+            calls.filter(([k, a]) => k === 'arrange' && a.change.type === 'add')
+              .length === 1
+          )
+            throw Error('模拟保存失败')
+          tasks.push({
+            entry: {
+              ...tasks[0].entry,
+              project: c.project,
+              detail: c.detail,
+              id: 'fresh',
+            },
+            planned: ts,
+            position: 55,
+            pins: 0,
+          })
+        } else {
+          tasks = tasks.map((t) =>
+            t.entry.id === c.note
+              ? {
+                  ...t,
+                  planned: ts,
+                  position:
+                    c.destination === 'inbox'
+                      ? null
+                      : c.destination === 'first'
+                        ? -1
+                        : 50,
+                }
+              : t,
+          )
+        }
+        return
+      }
       case 'ticket':
+        if (TEST === 'handover') {
+          return {
+            options: [],
+            messages: [],
+            note: args.request.note,
+            detail: '整理湖畔插画的分层文件',
+            pins: [{ name: '湖畔分层.sketch', state: '可补开', key: 'cover' }],
+          }
+        }
         if (TEST === 'trips') {
           const old = args.request.note === 'before'
           return {
@@ -165,6 +271,26 @@ window.__TAURI_INTERNALS__ = {
       case 'focus_session': {
         const r = args.request
         const prev = space.focus
+        if (r.type === 'fromTodo') {
+          const item = tasks.find((t) => t.entry.id === r.note)?.entry
+          if (
+            !item ||
+            item.project !== r.project ||
+            item.revision !== r.revision
+          )
+            throw Error('wrong focus owner')
+          space = {
+            ...space,
+            focus: {
+              token: 'todo',
+              project: r.project,
+              task: item.detail,
+              remaining: 1500,
+              since: ts,
+            },
+          }
+          return
+        }
         if (r.type !== 'start' && (!prev || prev.token !== r.token))
           throw Error('stale timer')
         const focus =
@@ -266,11 +392,19 @@ window.__TAURI_INTERNALS__ = {
           pending: 5,
           reports: 2,
           drafts: 3,
+          scheduled: 2,
           focus: true,
         }
         return {
           current,
-          saved: { ...current, drafts: 0, focus: false, notes: 12, pending: 4 },
+          saved: {
+            ...current,
+            scheduled: 0,
+            drafts: 0,
+            focus: false,
+            notes: 12,
+            pending: 4,
+          },
           removed: 1,
           added: 1,
           examples: [projects[0].name],
@@ -454,6 +588,108 @@ async function ready() {
       'timer external side effect',
     )
   }
+  if (TEST === 'handover') {
+    find('.today article:nth-child(2) .plan-focus').click()
+    await pause(200)
+    assert(
+      space.active === '05' &&
+        space.focus?.project === '07' &&
+        space.focus.task.includes('插画') &&
+        find('.plan-feedback').textContent.includes('已开始'),
+      'focus must keep its owner without switching projects',
+    )
+    find('[title="打开这张车票"]').click()
+    await pause(420)
+    const read = calls.find(
+      ([cmd, a]) => cmd === 'ticket' && a.request.type === 'read',
+    )
+    assert(
+      space.active === '07' &&
+        read?.[1].project === '07' &&
+        read[1].request.note === 'plan-4' &&
+        find('.saved-trip').innerText.includes('湖畔分层.sketch') &&
+        !calls.some(
+          ([k, a]) =>
+            k === 'launch_project' ||
+            (k === 'ticket' && a.request.type === 'open'),
+        ),
+      'did not open exact ticket safely',
+    )
+  }
+  if (TEST === 'recap') {
+    find('.plan-recap').click()
+    await pause(120)
+    const text = find('.recap textarea').value
+    assert(
+      text.includes('交付深色版图标') &&
+        text.includes('印厂') &&
+        !text.includes('站点名称') &&
+        !text.includes('/Example/'),
+      'recap scope',
+    )
+    assert(
+      !calls.some(([k]) => k === 'open_suite_url'),
+      'sent recap automatically',
+    )
+  }
+  if (TEST === 'ink') {
+    document.documentElement.dataset.theme = 'dark'
+    document.documentElement.setAttribute('data-ink', '')
+    await pause(50)
+    assert(
+      getComputedStyle(find('main>header h1')).color !== 'rgb(31, 48, 47)',
+      'dark title contrast',
+    )
+  }
+  if (TEST === 'compact') {
+    find('.plan-tabs button').click()
+    await pause(100)
+    assert(
+      getComputedStyle(find('.plan-lane.today')).display === 'none',
+      'hidden column',
+    )
+    find('.plan-tabs button:nth-child(2)').click()
+  }
+  if (TEST === 'arrange') {
+    const click = async (sel) => {
+      find(sel).click()
+      await pause(145)
+    }
+    await click('.inbox .plan-line button:last-child')
+    assert(
+      find('.today .lane-head small').textContent === '3',
+      'schedule failed',
+    )
+    await click('.today article:nth-child(2) [title="排到最前"]')
+    assert(find('.today .plan-text').innerText.includes('插画'), 'priority')
+    await click('.today [title="移回待安排"]')
+    await click('.plan-add')
+    const el = find('.plan-compose textarea')
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      'value',
+    ).set.call(el, '清点打样册')
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+    await pause(40)
+    await click('.plan-compose .primary')
+    assert(
+      el.value === '清点打样册' && find('.plan-compose [role=alert]'),
+      'lost draft',
+    )
+    await click('.plan-compose .primary')
+    assert(find('.today .lane-body').innerText.includes('清点打样册'), 'retry')
+    await click('.plan-fold')
+    assert(!find('.plan-columns'), 'collapse')
+    await click('.plan-fold')
+    const scope = find('.plan-tools select')
+    scope.value = '07'
+    scope.dispatchEvent(new Event('change', { bubbles: true }))
+    await pause(140)
+    assert(
+      !find('.plan-columns').innerText.includes('清点打样册'),
+      'leaked task',
+    )
+  }
   if (TEST === 'trips') {
     const click = async (sel, text = '') => {
       const button = [...document.querySelectorAll(sel)].find((b) =>
@@ -510,7 +746,11 @@ async function ready() {
         find('.backup-confirm').innerText.includes(
           '3 份本机草稿和当前专注计时',
         ) &&
-        find('.backup-totals').innerText.includes('12'),
+        find('.backup-totals').innerText.includes('12') &&
+        find('.backup-totals tbody tr:first-child td:nth-child(5)')
+          .textContent === '2' &&
+        find('.backup-totals tbody tr:last-child td:nth-child(5)')
+          .textContent === '0',
       'missing backup warning',
     )
     await click('取消')
